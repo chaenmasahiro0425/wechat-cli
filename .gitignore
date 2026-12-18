@@ -1,3 +1,15 @@
 wxread
 __pycache__/
 .DS_Store
+
+# Keep local transcripts and search results out of commits.
+/history/
+/private/
+/exports/
+*.jsonl
+*.sqlite*
+*.db*
+*.json
+*.txt
+!/demo.txt
+!/messages.txt

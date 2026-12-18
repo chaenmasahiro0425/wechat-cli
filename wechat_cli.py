@@ -1,15 +1,19 @@
 """Local, read-only WeChat message search."""
 
 import argparse
+import getpass
+import heapq
 import json
 import os
 import re
 import subprocess
 import sys
+import warnings
 from datetime import datetime
 from pathlib import Path
 
 from chat_filters import TOPICS, matches_topic, normalize
+from chat_history import read_history
 
 ROOT = Path(__file__).resolve().parent
 # Header dates are parsed separately from message bodies. Never normalize
@@ -95,17 +99,30 @@ def parse_since(value):
     raise argparse.ArgumentTypeError("HH:MM または YYYY-MM-DD HH:MM で指定してください")
 
 
+def parse_before(value):
+    when = parse_since(value)
+    if not isinstance(when, datetime):
+        raise argparse.ArgumentTypeError("終了日の指定には日付が必要です")
+    return when
+
+
 def arguments():
     p = argparse.ArgumentParser(
-        description="WeChatのメッセージを手元で検索。本文を送信・保存しません。",
+        description="WeChatのメッセージを手元で検索。全体検索はMac版WeChatの検索欄を使います。",
         allow_abbrev=False,
         add_help=False,
         epilog="例  %(prog)s --demo --summary   /   %(prog)s --topics",
     )
     p.add_argument("-h", "--help", action="help", help="このヘルプを表示")
     src = p.add_argument_group("入力を1つ選択").add_mutually_exclusive_group(required=True)
+    src.add_argument(
+        "--all-chats", action="store_true", help="Mac版WeChatの全体検索を開く（結果はWeChatに表示）"
+    )
     src.add_argument("--topics", action="store_true", help="検索できる分類を一覧表示")
     src.add_argument("--demo", action="store_true", help="架空の会話で試す")
+    src.add_argument(
+        "--history", metavar="PATH", type=nonempty, help="保存済みの複数チャットを横断検索"
+    )
     src.add_argument("--stdin", action="store_true", help="UTF-8の標準入力")
     src.add_argument("--clipboard", action="store_true", help="Macのコピー内容")
     src.add_argument(
@@ -116,6 +133,14 @@ def arguments():
         "--summary", action="store_true", help="本文や名前を出さずに分類ごとの件数を表示"
     )
     select = p.add_argument_group("絞り込み（すべての条件に一致）")
+    select.add_argument(
+        "--expand", action="store_true", help="Macの履歴候補で「すべて表示」をクリック"
+    )
+    select.add_argument("--chat", type=nonempty, help="履歴の会話名を部分一致で絞る")
+    select.add_argument("--ask", action="store_true", help="検索語を非表示で入力（端末のみ）")
+    select.add_argument(
+        "--before", type=parse_before, metavar="WHEN", help="指定した日付・日時より前"
+    )
     select.add_argument(
         "--topic",
         choices=TOPICS,
@@ -144,13 +169,18 @@ def arguments():
     select.add_argument(
         "--since", type=parse_since, metavar="WHEN", help="毎日の HH:MM または指定日時以降"
     )
-    select.add_argument("-n", "--last", type=int, metavar="N", help="一致した末尾N件を入力順に表示")
+    select.add_argument(
+        "-n", "--last", type=int, metavar="N", help="一致した末尾N件（履歴は日時順、ほかは入力順）"
+    )
     p.add_argument("--json", action="store_true", help="処理用のJSONを出力")
     a = p.parse_args()
     if a.topics and any(
         (
             a.lines,
             a.summary,
+            a.ask,
+            a.chat,
+            a.before,
             a.topic,
             a.contains,
             a.no_quotes,
@@ -161,6 +191,46 @@ def arguments():
         )
     ):
         p.error("--topics は単独または --json と一緒に指定してください")
+    if a.expand and not a.all_chats:
+        p.error("--expand は --all-chats 専用です")
+    if a.all_chats:
+        if (
+            a.lines
+            or a.topic
+            or a.no_quotes
+            or a.chat
+            or a.before
+            or a.since
+            or a.sender
+            or a.exact_sender
+            or a.last is not None
+        ):
+            p.error(
+                "--all-chats はWeChat上に結果を表示します。絞り込みには --history を使ってください"
+            )
+        if len(a.contains or []) + int(a.ask) != 1:
+            p.error("--all-chats は -q 1つまたは --ask と一緒に指定してください")
+    if a.chat and not a.history:
+        p.error("--chat は --history と一緒に指定してください")
+    if a.before and (a.lines or a.visible):
+        p.error("--before には送信日時が必要です")
+    if a.before and isinstance(a.since, datetime) and a.before <= a.since:
+        p.error("--before は --since より後の日時にしてください")
+    if a.history and not any(
+        (
+            a.ask,
+            a.contains,
+            a.topic,
+            a.summary,
+            a.chat,
+            a.sender,
+            a.exact_sender,
+            a.since,
+            a.before,
+            a.last is not None,
+        )
+    ):
+        p.error("履歴の検索条件を指定してください。件数だけなら --summary を使えます")
     if a.lines and not (a.stdin or a.clipboard):
         p.error("--lines は --stdin または --clipboard と一緒に指定してください")
     if a.lines and a.no_quotes:
@@ -173,7 +243,91 @@ def arguments():
         p.error("件数は1以上です")
     if a.visible and (a.sender or a.exact_sender or a.since is not None):
         p.error("画面からは送信者・時刻を特定できません")
+    if a.ask:
+        if not sys.stdin.isatty() or a.stdin:
+            p.error("--ask は対話端末で使用してください。--stdin と併用できません")
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                query = getpass.getpass("検索語（非表示）> ")
+        except (EOFError, KeyboardInterrupt, OSError, getpass.GetPassWarning):
+            p.error("検索語を読み取れませんでした")
+        if not query.strip():
+            p.error("空の検索条件は使えません")
+        a.contains = [*(a.contains or []), query]
+    if a.all_chats and (
+        len(a.contains[0]) > 200 or any(not ch.isprintable() and ch != "　" for ch in a.contains[0])
+    ):
+        p.error("WeChatの検索語は改行・制御文字のない200文字以内にしてください")
     return p, a
+
+
+def open_global_search(args):
+    if sys.platform != "darwin":
+        raise ValueError("全体検索はMac専用です。保存した履歴には --history を使えます")
+    exe = ROOT / "wxread"
+    if not exe.is_file():
+        raise ValueError("先に make を実行してください")
+    # Keep the query out of the helper's argument list and the system clipboard.
+    command = [str(exe), "--global-search", "--stdin"]
+    if args.expand:
+        command.append("--expand")
+    labels = args.json and not args.summary
+    if labels:
+        command.append("--labels")
+    result = subprocess.run(
+        command,
+        input=args.contains[0].encode("utf-8"),
+        stdout=subprocess.PIPE,
+        timeout=15,
+        check=False,
+    )
+    if result.returncode == 2:
+        return 2
+    if result.returncode:
+        raise ValueError("WeChatの検索欄を確認できません。make で更新してください")
+    try:
+        native = json.loads(result.stdout)
+    except ValueError:
+        raise ValueError("読み取りツールを make で更新してください") from None
+    if not isinstance(native, dict) or native.get("view") not in ("sidebar", "history"):
+        raise ValueError("検索画面を確認できません")
+    if args.expand and native["view"] != "history":
+        raise ValueError("履歴の専用画面を確認できません")
+    count = native.get("visibleRows")
+    if count is not None and (type(count) is not int or count < 1):
+        raise ValueError("表示件数を確認できません")
+    # Build an allowlisted result. A summary must never include labels, even
+    # when running with an older or incompatible helper.
+    data = {
+        "scope": "all-chats",
+        "historyComplete": False,
+        "view": native["view"],
+        "visibleRows": count,
+    }
+    if labels and count is not None:
+        items = native.get("labels")
+        if (
+            not isinstance(items, list)
+            or len(items) != count
+            or not all(isinstance(x, str) and x.strip() for x in items)
+        ):
+            raise ValueError("検索候補を確認できません")
+        data["labels"] = items
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False))
+    else:
+        if not args.summary:
+            print(
+                "WeChatの履歴検索画面で確認できます。"
+                if data["view"] == "history"
+                else "WeChatの「チャット履歴」で確認できます。「すべて表示」があれば続きも見られます。"
+            )
+        if count is None:
+            print("候補の件数を取得できません。WeChat上で確認してください。")
+        else:
+            print(f"表示中の履歴候補 {count}件（画面から確認できた行数のみ）")
+    return 0
 
 
 def read_input(a, demo_file="messages.txt"):
@@ -199,6 +353,8 @@ def read_input(a, demo_file="messages.txt"):
                 raise ValueError("画面の読み取り結果が不正です。--clipboard をお試しください")
             return [{"text": t} for t in texts]
         data = subprocess.check_output(["/usr/bin/pbpaste"], timeout=10)
+    elif a.history:
+        return read_history(a.history, parse)
     elif a.demo:
         data = (ROOT / demo_file).read_bytes()
     else:
@@ -222,14 +378,22 @@ def searchable_text(row, a):
 def select_rows(rows, a):
     sender = normalize(a.sender or a.exact_sender or "")
     queries = [normalize(q) for q in (a.contains or [])]
+    chat = normalize(a.chat or "")
     for row in rows:
+        if chat and chat not in normalize(row["chat"]):
+            continue
         if sender:
             name = normalize(row["sender"])
             if sender not in name or (a.exact_sender and name != sender):
                 continue
-        if a.since is not None:
+        if a.before is not None or a.since is not None:
             dt = datetime.fromisoformat(row["time"])
-            if (dt if isinstance(a.since, datetime) else dt.time()) < a.since:
+            if a.before and dt >= a.before:
+                continue
+            if (
+                a.since is not None
+                and (dt if isinstance(a.since, datetime) else dt.time()) < a.since
+            ):
                 continue
         text = searchable_text(row, a)
         if all(q in text for q in queries) and all(
@@ -240,40 +404,45 @@ def select_rows(rows, a):
 
 def topic_counts(rows, a):
     counts = dict.fromkeys(TOPICS, 0)
+    total = 0
     for row in rows:
+        total += 1
         text = searchable_text(row, a)
         matches = [key for key in TOPICS if key != "other" and matches_topic(text, key)]
         for key in matches or ["other"]:
             counts[key] += 1
-    return counts
+    return total, counts
 
 
 def display(rows, a):
-    scope = "visible" if a.visible else "lines" if a.lines else "input"
+    scope = "history" if a.history else "visible" if a.visible else "lines" if a.lines else "input"
     result = {"scope": scope, "historyComplete": False}
     if a.summary:
-        counts = topic_counts(rows, a)
+        total, counts = topic_counts(rows, a)
         if a.json:
-            print(json.dumps({**result, "total": len(rows), "topics": counts}))
+            print(json.dumps({**result, "total": total, "topics": counts}))
         else:
-            print(f"対象 {len(rows)}件  ·  分類は重複あり")
+            print(f"対象 {total}件  ·  分類は重複あり")
             for key, count in counts.items():
                 if count:
                     print(f"{count:>4}  {key:<10} {TOPICS[key]}")
-        return
+        return total
     if a.json:
         print(json.dumps({**result, "messages": rows}, ensure_ascii=False))
-        return
+        return len(rows)
     tty = sys.stdout.isatty()
     color = tty and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
     if tty:
         if not rows:
             print("一致するメッセージはありません。条件を減らしてお試しください。", file=sys.stderr)
-            return
-        print(f"{Path(sys.argv[0]).name}  ·  {len(rows)}件を表示  ·  入力順")
+            return 0
+        order = "日時順" if a.history else "入力順"
+        print(f"{Path(sys.argv[0]).name}  ·  {len(rows)}件を表示  ·  {order}")
     for row in rows:
         if tty:
             print()
+        if "chat" in row:
+            print("【" + CONTROLS.sub("", row["chat"]) + "】")
         if "time" in row:
             sender = CONTROLS.sub("", row["sender"])
             if color:
@@ -281,6 +450,22 @@ def display(rows, a):
             else:
                 print(row["time"], sender)
         print(CONTROLS.sub("", row["text"]))
+    return len(rows)
+
+
+def ordered(rows, args):
+    if args.history:
+        if args.last:
+            # Break timestamp ties with input order, retaining duplicate messages.
+            latest = heapq.nlargest(
+                args.last, enumerate(rows), key=lambda pair: (pair[1]["time"], pair[0])
+            )
+            return [row for _, row in reversed(latest)]
+        if args.summary:
+            return rows
+        return sorted(rows, key=lambda row: row["time"])
+    selected = list(rows)
+    return selected[-args.last :] if args.last else selected
 
 
 def main(demo_file="messages.txt"):
@@ -293,8 +478,13 @@ def main(demo_file="messages.txt"):
                 print(f"{key:<10} {title}")
         return 0
     try:
-        rows = list(select_rows(read_input(args, demo_file), args))
+        if args.all_chats:
+            return open_global_search(args)
+        rows = select_rows(read_input(args, demo_file), args)
+        return 0 if display(ordered(rows, args), args) else 1
     except subprocess.TimeoutExpired:
+        if args.all_chats:
+            parser.error("検索欄を確認できません。WeChatの画面を確認してください")
         parser.error("取得がタイムアウトしました。--stdin をお試しください")
     except subprocess.CalledProcessError as error:
         # wxread already writes a specific, actionable error to stderr.
@@ -307,10 +497,6 @@ def main(demo_file="messages.txt"):
         parser.error("入力にはUTF-8を使ってください")
     except ValueError as error:
         parser.error(str(error))
-    if args.last:
-        rows = rows[-args.last :]
-    display(rows, args)
-    return 0 if rows else 1
 
 
 if __name__ == "__main__":

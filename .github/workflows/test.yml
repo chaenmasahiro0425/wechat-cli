@@ -22,10 +22,12 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: make test
   macos:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: make
+      - name: Check the Apple Silicon build too
+        run: swiftc -O -target arm64-apple-macosx12.0 wxread.swift -o "$RUNNER_TEMP/wxread-arm64"
       - run: make test

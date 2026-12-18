@@ -1,17 +1,19 @@
 # WeChat Trip CLI · wxtrip
 
-中国出張中に「結局、何時にどこで集合だっけ？」と思ったら、WeChatの会話から時間・場所・車の連絡を探せます。日本語と中国語のキーワードに対応しています。
+**「集合は何時？ どの入口？」** WeChatの会話から時刻・場所・移動・予定変更の連絡を探す非公式CLIです。日本語と中国語のメッセージを手元で検索し、一致したメッセージの全文を表示します。
 
-Local, read-only trip filters for WeChat. 非官方工具，支持按时间、地点和用车关键词筛选聊天内容。
+[English](docs/en.md) · [简体中文](docs/zh-CN.md) · [20秒の動画を見る](docs/wxtrip.mp4?raw=true) · [入力形式とオプション](docs/guide.md)
+
+[![架空の会話で変更連絡と車の手配を検索する20秒のデモ。10時のロビー集合が10時半のホテル東口に変更されます。](docs/wxtrip.gif)](docs/wxtrip.mp4?raw=true)
 
 ## 30秒で試す
 
-Python 3.9以上。デモは架空の会話を使うためWeChatへのログインも追加パッケージも不要です。
+Python 3.9以上とGitがあれば試せます。デモには[架空の会話](demo.txt)を使います。WeChatへのログインも追加パッケージも不要です。
 
 ```sh
 git clone https://github.com/chaenmasahiro0425/wechat-trip-cli.git
 cd wechat-trip-cli
-python3 wxtrip --demo --topic time -n 1
+python3 wxtrip --demo --topic change -n 1
 ```
 
 ```text
@@ -20,44 +22,62 @@ python3 wxtrip --demo --topic time -n 1
 请不要在大堂等。
 ```
 
-当初は10時にロビー集合。変更後は10時半にホテル東口です。上の例では時間に関する最後の1件を原文のまま表示しています。
+当初は10時にロビー集合。この連絡で **10時半にホテル東口** へ変わりました。`change` で変更・取消の候補を探し、`-n 1` で最後の1件に絞っています。
+
+> 動画の日本語訳は説明用です。CLIはキーワードに一致した原文を入力順に返します。翻訳や予定の確定は行いません。新しい連絡や取り消しがないか原文を確認してください。
 
 ## 自分の会話で使う
 
-Mac版WeChatで必要なメッセージだけを複数選択し、送信者と日時を含めてコピーします。
+1. 下からコマンドを1つ選び、ターミナルに貼り付けます。まだEnterは押しません。
+2. Mac版WeChatで必要なメッセージだけを複数選択し、送信者と日時を含めてコピーします。
+3. ターミナルに戻ってEnterを押します。
 
-| 探したいもの | コマンド |
-| --- | --- |
-| 集合時間・変更連絡 | `./wxtrip --clipboard --topic time -n 3` |
-| 住所・集合場所 | `./wxtrip --clipboard --topic place` |
-| 運転手・ナンバー・配車 | `./wxtrip --clipboard --topic ride` |
-| 9時以降の小雨さんの連絡 | `./wxtrip --clipboard -s 小雨 --since 09:00` |
-| 指定した言葉を含む本文 | `./wxtrip --clipboard -q 东门 --json` |
-
-ファイルからも読めます。入力は [demo.txt](demo.txt) のように送信者、日時（YYYY年M月D日 HH:MM）、本文の順に改行したUTF-8です。本文は複数行でも使えます。別形式のコピーは認識できない場合があります。
+**変更・取消を直近3件**
 
 ```sh
-python3 wxtrip --stdin --topic place --json < demo.txt
+./wxtrip --clipboard --topic change -n 3
 ```
 
-## Macで開いている会話を読む（実験機能）
-
-Swiftコンパイラとmakeが必要です。必要に応じてmacOSのアクセシビリティ設定で使用する端末アプリへの許可を確認してください。コピー方式にはこの許可は不要です。
+**時刻や遅れ**
 
 ```sh
-make
-./wxtrip --visible '出張グループ' --topic ride -n 3
+./wxtrip --clipboard --topic time
 ```
 
-会話名を実際の表示名に置き換え、WeChatでその会話を選択したまま実行します。会話一覧で同名が複数見える場合や、選択名が異なる場合は停止します。表示名だけでは本人確認はできません。取得範囲はMac版WeChatが画面上で公開するメッセージのみです。アプリの言語やバージョンで取得できない場合はコピー方式を使ってください。画面読み取りでは送信者と日時を特定できないため、-s と --since は使えません。
+**住所やホテルの入口**
 
-## 読み方とプライバシー
+```sh
+./wxtrip --clipboard --topic place
+```
 
-- キーワードに一致した候補を入力順に返します。変更や取消の意味は判定しません。最新の予定は原文で確認してください。--since は各日の表示時刻、-n は絞り込み後の末尾件数です。
-- 引数なしでは読み取りません。実行時に外部APIへの送信、会話のファイル保存、チャット切り替え、投稿、下書き操作は行いません。端末の出力履歴やクリップボードには内容が残ることがあります。
-- JSONの historyComplete は常に false です。終了コードは一致あり 0、該当なし 1、入力・取得エラー 2 です。
-- テストは `make test`。デモと標準入力だけを使います。
+**送迎・運転手・車のナンバー**
 
-個人用の wxget をベースに作った非公式ツールです。WeChat・Tencentとの提携はありません。[agent-wechat](https://github.com/thisnick/agent-wechat) の wx とは別の実装で、同CLIに依存しません。
+```sh
+./wxtrip --clipboard --topic ride
+```
+
+**表示名が「小雨」で各日9時以降**
+
+```sh
+./wxtrip --clipboard --exact-sender 小雨 --since 09:00
+```
+
+## ファイルから検索する
+
+送信者・日時・本文を改行で区切ったUTF-8のテキストを使います。本文は複数行でも構いません。
+
+```sh
+python3 wxtrip --stdin -q 东门 --json < demo.txt
+```
+
+全角・半角や英字の大文字・小文字をそろえて照合します。例えば `-q A10` で「Ａ１０」も見つかります。
+
+[入力例・日付指定・JSON・エラー対処](docs/guide.md)　/　[Macで開いている会話を読む（実験機能）](docs/mac.md)
+
+## プライバシーと開発
+
+- 入力元を指定したときだけ読み取ります。CLIは会話の外部送信・ファイル保存・投稿・下書き操作を行いません。端末履歴やクリップボードには内容が残ることがあります。
+- テストは `make test` で実行できます。[日中の60文](test_topics.py)で拾いたい連絡と誤検出を確認します。実際の会話やクリップボードは使いません。Issueにも架空の例を使ってください。
+- 個人用の wxget をもとにした非公式ツールです。WeChat・Tencentとの提携はありません。[agent-wechat](https://github.com/thisnick/agent-wechat) には依存しません。
 
 [MIT License](LICENSE)

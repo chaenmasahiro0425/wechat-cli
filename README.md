@@ -1,92 +1,92 @@
-# WeChat Trip CLI · wxtrip
+# WeChat CLI · wechat-cli
 
-**「集合は何時？ どの入口？」** WeChatの会話から時刻・場所・移動・予定変更の連絡を探す非公式CLIです。日本語と中国語のメッセージを手元で検索し、一致したメッセージの全文を表示します。
+**仕事の締切も、友だちとの約束も。** WeChatからコピーしたメッセージを、好きな言葉や14種類の分類で検索できます。日本語・中国語・英語のキーワードに対応した非公式の読み取り専用ツールです。
 
-[English](docs/en.md) · [简体中文](docs/zh-CN.md) · [20秒の動画を見る](docs/wxtrip.mp4?raw=true) · [入力形式とオプション](docs/guide.md)
+[English](docs/en.md)　·　[简体中文](docs/zh-CN.md)　·　[20秒の動画を見る](docs/wechat-cli.mp4?raw=true)　·　[コマンド一覧](docs/guide.md)
 
-[![架空の会話で変更連絡と車の手配を検索する20秒のデモ。10時のロビー集合が10時半のホテル東口に変更されます。](docs/wxtrip.gif)](docs/wxtrip.mp4?raw=true)
+[![企画書の締切、荷物の受取場所、ランチの約束を架空の会話から探す20秒のデモ](docs/wechat-cli.gif)](docs/wechat-cli.mp4?raw=true)
 
-## 30秒で試す
+## まずはデモで試す
 
-Python 3.9以上とGitがあれば試せます。デモには[架空の会話](demo.txt)を使います。WeChatへのログインも追加パッケージも不要です。
+Python 3.9以上とGitがあれば使えます。追加パッケージは不要です。デモは[架空の会話](messages.txt)だけを使うのでWeChatへのログインも必要ありません。
 
 ```sh
-git clone https://github.com/chaenmasahiro0425/wechat-trip-cli.git
-cd wechat-trip-cli
-python3 wxtrip --demo \
-  --topic change -n 1
+git clone https://github.com/chaenmasahiro0425/wechat-cli.git
+cd wechat-cli
+python3 wechat-cli --demo \
+  --topic deadline \
+  -q 企画書
 ```
+
+**「企画書」と締切の手掛かりが両方あるメッセージが見つかります。**
 
 ```text
-2026-09-08 09:05:00 小雨
-集合时间改到10:30，地点改到酒店东门。
-请不要在大堂等。
+2026-04-08 09:10:00 Mina
+金曜までに企画書の確認をお願いします。
+添付：春の企画書.pdf
 ```
 
-当初は10時にロビー集合。この連絡で **10時半にホテル東口** へ変わりました。`change` で変更・取消の候補を探し、`-n 1` で最後の1件に絞っています。
+## 何を探せる？
 
-> 動画の日本語訳は説明用です。CLIはキーワードに一致した原文を入力順に返します。翻訳や予定の確定は行いません。新しい連絡や取り消しがないか原文を確認してください。
+| 探したい連絡 | 分類名 |
+| --- | --- |
+| 依頼・質問 | `request`　`question` |
+| 会議・締切・予定変更 | `meeting`　`deadline`　`change` |
+| 資料・URL・連絡先 | `file`　`link`　`contact` |
+| 支払い・配送 | `money`　`delivery` |
+| 食事や遊びの約束 | `social` |
+| 日時・場所・移動 | `time`　`place`　`ride` |
+
+分類にない話題も `-q` で自由に探せます。`--topic other` はどの分類にも一致しないメッセージを表示します。
 
 ## 自分の会話で使う
 
-1. 下からコマンドを1つ選び、ターミナルに貼り付けます。まだEnterは押しません。
-2. Mac版WeChatで必要なメッセージだけを複数選択し、送信者と日時を含めてコピーします。
-3. ターミナルに戻ってEnterを押します。
+Macでは次の例を1つターミナルに貼り付けます。まだEnterは押さず、WeChatで必要なメッセージを送信者・日時ごとコピーしてください。ターミナルに戻ってEnterを押すと検索できます。
 
-**変更・取消を直近3件**
+**本文や送信者名を出さずに件数だけ確認する**
 
 ```sh
-./wxtrip --clipboard \
-  --topic change -n 3
+./wechat-cli --clipboard \
+  --summary
 ```
 
-**時刻や遅れ**
+**会議のURLを探す**
 
 ```sh
-./wxtrip --clipboard \
-  --topic time
+./wechat-cli --clipboard \
+  --topic meeting \
+  --topic link
 ```
 
-**住所やホテルの入口**
+**配送や受け取りの連絡を最後の3件に絞る**
 
 ```sh
-./wxtrip --clipboard \
-  --topic place
+./wechat-cli --clipboard \
+  --topic delivery -n 3
 ```
 
-**送迎・運転手・車のナンバー**
+**日時がないコピーからも「ランチ」を探す**
 
 ```sh
-./wxtrip --clipboard \
-  --topic ride
+./wechat-cli --clipboard \
+  --lines -q ランチ
 ```
 
-**表示名が「小雨」で各日9時以降**
+Mac以外でもUTF-8のテキストを標準入力から検索できます。
 
 ```sh
-./wxtrip --clipboard \
-  --exact-sender 小雨 \
-  --since 09:00
+python3 wechat-cli --stdin \
+  --topic file --json \
+  < messages.txt
 ```
 
-## ファイルから検索する
+[入力形式・送信者・引用の扱い・JSON](docs/guide.md)　/　[Macで開いている会話を読む](docs/mac.md)
 
-送信者・日時・本文を改行で区切ったUTF-8のテキストを使います。本文は複数行でも構いません。
+## 読める範囲とプライバシー
 
-```sh
-python3 wxtrip --stdin \
-  -q 东门 --json \
-  < demo.txt
-```
+- 対象は指定したテキスト、またはMac版WeChatが選択中の会話で公開する範囲です。アカウントの全履歴を自動で取得する機能はありません。
+- 分類はキーワードに基づく候補です。本文は原文で表示します。動画の日本語訳は説明用です。添付ファイルの中身、画像内の文字、音声は検索しません。
+- 実行時の外部送信、会話のファイル保存、投稿、下書き操作は行いません。端末履歴やクリップボードには内容が残ることがあります。
+- 従来の `./wxtrip` と[出張デモ](demo.txt)も使えます。テストは `make test`。不具合の報告には架空のメッセージを使ってください。
 
-全角・半角や英字の大文字・小文字をそろえて照合します。例えば `-q A10` で「Ａ１０」も見つかります。
-
-[入力例・日付指定・JSON・エラー対処](docs/guide.md)　/　[Macで開いている会話を読む（実験機能）](docs/mac.md)
-
-## プライバシーと開発
-
-- 入力元を指定したときだけ読み取ります。CLIは会話の外部送信・ファイル保存・投稿・下書き操作を行いません。端末履歴やクリップボードには内容が残ることがあります。
-- テストは `make test` で実行できます。[日中の60文](test_topics.py)で拾いたい連絡と誤検出を確認します。実際の会話やクリップボードは使いません。Issueにも架空の例を使ってください。
-- 個人用の wxget をもとにした非公式ツールです。WeChat・Tencentとの提携はありません。[agent-wechat](https://github.com/thisnick/agent-wechat) には依存しません。
-
-[MIT License](LICENSE)
+WeChat・Tencentとの提携はありません。[MIT License](LICENSE)

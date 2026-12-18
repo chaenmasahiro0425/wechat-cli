@@ -21,12 +21,16 @@ func str(_ e: E, _ n: String) -> String { attr(e, n) as? String ?? "" }
 func id(_ e: E) -> String { str(e, "AXIdentifier") }
 func kids(_ e: E) -> [E] { attr(e, "AXChildren") as? [E] ?? [] }
 func nodes(_ e: E, _ d: Int = 0) -> [E] {
-  if d > 14 || ["chat_message_list", "session_list", "chat_input_field"].contains(id(e)) {
+  // Never traverse editors, modal sheets or unrelated feed content.
+  if d > 14 || str(e, "AXRole") == "AXSheet"
+    || ["chat_message_list", "session_list", "chat_input_field", "sns_list"].contains(id(e)) {
     return [e]
   }
   return [e] + kids(e).flatMap { nodes($0, d + 1) }
 }
 func view() -> [E] {
+  var sawWindow = false
+  var sawFeed = false
   for _ in 0..<3 {
     var wins = [E]()
     for key in ["AXMainWindow", "AXFocusedWindow"] {
@@ -38,12 +42,23 @@ func view() -> [E] {
     var seen = Set<CFHashCode>()
     for w in wins where seen.insert(CFHash(w)).inserted {
       guard str(w, "AXRole") == "AXWindow" else { continue }
+      sawWindow = true
       let ui = nodes(w)
+      if ui.contains(where: { str($0, "AXRole") == "AXSheet" }) {
+        fail("入力画面やダイアログが開いています。作業を終えてチャットに戻ってください")
+      }
+      if ui.contains(where: { id($0) == "sns_list" }) { sawFeed = true }
       if ui.contains(where: { id($0) == "session_list" }) { return ui }
     }
     usleep(250000)
   }
-  fail("会話一覧が取得できません。画面操作はしません")
+  if !sawWindow {
+    fail("WeChatのウィンドウを確認できません。チャット画面を表示してください")
+  }
+  if sawFeed {
+    fail("モーメンツを表示中です。チャット画面で対象の会話を選択してください")
+  }
+  fail("会話一覧が取得できません。チャット画面を確認するか --clipboard を使ってください")
 }
 
 guard CommandLine.arguments.count == 2 else { fail("会話名を指定してください") }
@@ -68,19 +83,32 @@ func checkedView() -> (session: E, messages: E) {
   let hits = kids(list).filter { id($0) == "session_item_" + name }
   guard hits.count == 1 else { fail("会話を一意に確認できません") }
   let preview = str(hits[0], "AXTitle")
-  let markers = ["[草稿]", "[Draft]", "[下書き]", "【草稿】"]
-  guard !preview.isEmpty, !markers.contains(where: { preview.contains($0) }) else {
+  let markers = ["[草稿]", "[draft]", "[下書き]", "【草稿】", "【下書き】", "【draft】"]
+  let normalized = preview.precomposedStringWithCompatibilityMapping.lowercased()
+  guard !normalized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+    !markers.contains(where: { normalized.contains($0) }) else {
     fail("下書き表示中、または表示を確認できません")
   }
   return (hits[0], unique(ui, "chat_message_list"))
 }
 
+func bubbleTitles(_ list: E) -> [String] {
+  kids(list).filter { id($0) == "chat_bubble_item_view" }.map { str($0, "AXTitle") }
+}
+
 let before = checkedView()
-let rows = kids(before.messages).filter { id($0) == "chat_bubble_item_view" }
-  .map { str($0, "AXTitle") }.filter { !$0.isEmpty }
+let titles = bubbleTitles(before.messages)
 let after = checkedView()
 guard CFEqual(before.session, after.session), CFEqual(before.messages, after.messages) else {
   fail("読み取り中に会話画面が変化しました。もう一度実行してください")
 }
+// WeChat may reuse the list element when messages arrive or scroll.
+guard titles == bubbleTitles(after.messages) else {
+  fail("読み取り中にメッセージが変化しました。画面が落ち着いてから再実行してください")
+}
+let rows = titles.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 guard !rows.isEmpty else { fail("読み取れるメッセージがありません") }
+if rows.count < titles.count {
+  fputs("本文を取得できない項目があります。必要な範囲をコピーして確認してください\n", stderr)
+}
 FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: rows))

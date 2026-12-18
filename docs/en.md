@@ -1,46 +1,52 @@
-# WeChat Trip CLI · wxtrip
+# WeChat CLI · wechat-cli
 
-[日本語](../README.md) · [简体中文](zh-CN.md) · [20-second video](wxtrip.mp4?raw=true)
+[日本語](../README.md) · [简体中文](zh-CN.md) · [20-second demo](wechat-cli.mp4?raw=true)
 
-**Did the meeting move from the lobby to the east entrance?** Search selected WeChat messages for changes, times, places and rides. The keyword filters recognize Japanese and Chinese. The CLI prints the original messages in input order.
+Find work requests, meeting links, bills, deliveries and dinner plans in selected WeChat messages. Search any text with `-q` or use 14 keyword filters in Japanese, Chinese and English. Processing stays on your computer.
 
 ## Try the fictional chat
 
-Use Python 3.9 or later. The demo needs no WeChat account or third-party packages.
+Use Python 3.9+ and Git. The demo needs no WeChat account or third-party packages.
 
 ```sh
-git clone https://github.com/chaenmasahiro0425/wechat-trip-cli.git
-cd wechat-trip-cli
-python3 wxtrip --demo --topic change -n 1
+git clone https://github.com/chaenmasahiro0425/wechat-cli.git
+cd wechat-cli
+python3 wechat-cli --demo --topic meeting --topic link
 ```
 
 ```text
-2026-09-08 09:05:00 小雨
-集合时间改到10:30，地点改到酒店东门。
-请不要在大堂等。
+2026-04-08 08:20:00 Kai
+周五的会议改到下午三点。
+https://example.org/meet
 ```
 
-The group now meets at 10:30 by the east entrance of the hotel. The second line asks everyone to avoid waiting in the lobby. The CLI preserves both lines. The translations in this guide and the video are for illustration.
+The message moves Friday’s meeting to 3 pm. All matching lines, including the meeting link, appear together. Translations are for illustration only.
 
-## Search your messages
+## Search your own messages
 
-On macOS, copy the selected messages with senders and timestamps, then run the command. For files, follow the [UTF-8 example](../demo.txt) with a sender line, a timestamp line and one or more lines of text per message.
+On a Mac, paste the command into your terminal first. Copy the relevant messages from WeChat, then press Enter in the terminal. For files, follow the [UTF-8 sample](../messages.txt) with a sender line, a timestamp line and one or more lines of text. With plain text, add `--lines` to search one nonblank line at a time.
 
 ```sh
-./wxtrip --clipboard --topic ride
-./wxtrip --stdin --topic place -q 东门 --json < demo.txt
-./wxtrip --demo --exact-sender 小雨 --since '2026-09-08 09:00'
+./wechat-cli --clipboard --summary
+./wechat-cli --clipboard --lines -q lunch
+./wechat-cli --stdin --topic delivery --json < messages.txt
+./wechat-cli --demo --exact-sender Kai --since '2026-04-08 10:00'
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `--topic` | Choose one of `time`, `place`, `ride` or `change` |
-| `-q` / `-s` | Find a substring in the body / sender name |
-| `--exact-sender` | Match a full display name after case and Unicode normalization |
+| `--topics` | List available filters |
+| `--topic` | Work and messages — request, question, meeting, deadline, file, link, contact |
+| `--topic` | Everyday life — money, delivery, social, time, place, ride, change |
+| `--topic other` | Find messages that match no category |
+| `-q` / `-s` | Match a substring in the body / sender. Repeat `-q` and `--topic` to require every condition |
+| `--exact-sender` | Match the full name after Unicode normalization and case folding |
+| `--no-quotes` | Ignore quoted tails starting on a new line with “引用 ” or “> ” when matching. Output preserves the full message |
 | `--since` | Filter by sent time from HH:MM each day or from a specific date and time |
-| `-n` | Keep the last N matching messages in input order |
-| `--json` | Return JSON with `historyComplete: false` |
+| `-n` | Keep the last N matches in input order |
+| `--summary` | Print counts only. Messages may match multiple topics |
+| `--json` | Output JSON with `historyComplete: false` |
 
-Matches are leads. Check the full conversation for later changes and cancellations. Exit codes are 0 for matches, 1 for no matches and 2 for input or reader errors.
+The CLI searches supplied text or the [experimental macOS reader’s](mac.md) current view. It does not fetch full history, inspect attachment contents, upload, save or send messages. Your terminal and clipboard may retain text. Check the originals for context. Exit codes are 0 for matches, 1 for no matches and 2 for errors.
 
-The CLI does not upload, save or post messages. Terminal history and your clipboard can retain text. The optional [macOS reader](mac.md) is experimental and provides text only. This unofficial project is independent of WeChat and Tencent. [MIT](../LICENSE)
+The previous `wxtrip` command still works. This unofficial tool is independent of WeChat and Tencent. [MIT](../LICENSE)

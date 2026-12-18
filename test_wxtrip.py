@@ -143,3 +143,20 @@ class TripTests(unittest.TestCase):
     def test_plain_output_strips_controls(self):
         raw = "A\x1b\u202e\n2026年9月8日 08:05\nhi\x07!\nOK"
         self.assertEqual(cli("--stdin", text=raw), "2026-09-08 08:05:00 A\nhi!\nOK\n")
+
+    def test_quote_filter_keeps_original_when_reply_matches(self):
+        raw = "A\n2026年3月4日 07:00\n北口にいます\n引用 B: タクシーは予約済み"
+        self.assertIn("予約済み", cli("--stdin", "--topic", "ride", text=raw))
+        self.assertEqual(cli("--stdin", "--no-quotes", "--topic", "ride", text=raw, code=1), "")
+        self.assertEqual(cli("--stdin", "--no-quotes", "-q", "予約済み", text=raw, code=1), "")
+        self.assertIn("予約済み", cli("--stdin", "--no-quotes", "--topic", "place", text=raw))
+
+    def test_quote_marker_must_start_a_new_line(self):
+        raw = "A\n2026年3月4日 07:00\n引用資料の場所\n引用元はロビーの案内板"
+        self.assertIn("案内板", cli("--stdin", "--no-quotes", "-q", "ロビー", text=raw))
+
+    def test_legacy_filter_api(self):
+        import trip_filters
+
+        self.assertEqual(trip_filters.TOPICS, ("time", "place", "ride", "change"))
+        self.assertTrue(trip_filters.has_clock(trip_filters.normalize("１５：３０")))

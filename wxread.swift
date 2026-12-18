@@ -1,5 +1,7 @@
 import ApplicationServices
 import Cocoa
+import ScreenCaptureKit
+import Vision
 
 typealias E = AXUIElement
 func fail(_ s: String) -> Never {
@@ -7,10 +9,15 @@ func fail(_ s: String) -> Never {
   exit(2)
 }
 guard AXIsProcessTrusted() else { fail("macOSのアクセシビリティ権限が必要です") }
-guard
-  let wc = NSRunningApplication.runningApplications(withBundleIdentifier: "com.tencent.xinWeChat")
+let wc: NSRunningApplication = {
+  guard
+    let app = NSRunningApplication.runningApplications(
+      withBundleIdentifier: "com.tencent.xinWeChat"
+    )
     .first
-else { fail("WeChat停止中。自動起動しません") }
+  else { fail("WeChat停止中。自動起動しません") }
+  return app
+}()
 let root = AXUIElementCreateApplication(wc.processIdentifier)
 func attr(_ e: E, _ name: String) -> CFTypeRef? {
   var val: CFTypeRef?
@@ -252,13 +259,354 @@ func stableResults(_ window: E, _ field: E, _ query: String, expanded: Bool) -> 
   return stable
 }
 
-func searchAllChats() {
+// MARK: - Opt-in message retrieval in the dedicated history window
+
+func bounds(_ element: E) -> CGRect {
+  guard let a = attr(element, "AXPosition"), let b = attr(element, "AXSize"),
+    CFGetTypeID(a) == AXValueGetTypeID(), CFGetTypeID(b) == AXValueGetTypeID()
+  else { return .zero }
+  var origin = CGPoint.zero
+  var size = CGSize.zero
+  guard AXValueGetValue(a as! AXValue, .cgPoint, &origin),
+    AXValueGetValue(b as! AXValue, .cgSize, &size)
+  else { return .zero }
+  return CGRect(origin: origin, size: size)
+}
+
+// WeChat virtualizes both panes. Non-visible children can remain as empty
+// placeholders. Index before filtering, so overlap and repeated texts are safe.
+struct HistoryRow: Equatable {
+  let index: Int
+  let title: String
+  let rect: CGRect
+}
+
+func page(_ list: E) -> [HistoryRow] {
+  let box = bounds(list)
+  let messages = id(list) == "message_list"
+  return kids(list).enumerated().compactMap { index, item in
+    let rect = bounds(item)
+    guard !rect.isEmpty, box.intersects(rect), str(item, "AXRole") == "AXStaticText",
+      !messages || id(item) == "chat_bubble_item_view"
+    else { return nil }
+    return HistoryRow(index: index, title: str(item, "AXTitle"), rect: rect)
+  }
+}
+
+func pause(_ seconds: Double) {
+  RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+}
+
+@available(macOS 14.0, *)
+@MainActor
+struct HistoryCapture {
+  let filter: SCContentFilter
+  let size: CGSize
+
+  static func start(_ window: E) async throws -> HistoryCapture {
+    let frame = bounds(window)
+    let visible = try await SCShareableContent.excludingDesktopWindows(
+      true, onScreenWindowsOnly: true)
+    let matches = visible.windows.filter {
+      $0.owningApplication?.processID == wc.processIdentifier
+        && $0.title == str(window, "AXTitle") && $0.frame == frame
+    }
+    guard matches.count == 1, let target = matches.first, !frame.isEmpty
+    else { fail("履歴検索ウィンドウを一意に確認できません") }
+    return HistoryCapture(
+      filter: SCContentFilter(desktopIndependentWindow: target), size: frame.size)
+  }
+
+  func image() async throws -> CGImage {
+    let config = SCStreamConfiguration()
+    config.width = Int(size.width * 2)
+    config.height = Int(size.height * 2)
+    config.showsCursor = false
+    config.ignoreShadowsSingleWindow = true
+    return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+  }
+
+  // The accessibility title contains the body and timestamp but no sender.
+  // Recognize just the header strip, never the avatar, body or other apps.
+  func header(_ row: HistoryRow, in window: CGRect, image: CGImage) -> (String, String)? {
+    let cell = row.rect.offsetBy(dx: -window.minX, dy: -window.minY)
+    let band = CGRect(x: cell.minX + 54, y: cell.minY + 5, width: cell.width - 64, height: 27)
+    guard cell.width >= 300, cell.height >= 40, window.size == size,
+      image.width == Int(size.width * 2), image.height == Int(size.height * 2),
+      let crop = image.cropping(to: band.applying(CGAffineTransform(scaleX: 2, y: 2)))
+    else { return nil }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["zh-Hans", "ja-JP", "en-US"]
+    request.usesLanguageCorrection = false
+    do {
+      try VNImageRequestHandler(cgImage: crop, options: [:]).perform([request])
+    } catch { return nil }
+    let parts = (request.results ?? []).sorted { $0.boundingBox.minX < $1.boundingBox.minX }
+    guard parts.count >= 2, let first = parts.first, let last = parts.last,
+      first.boundingBox.minX * band.width < 25,
+      (1 - last.boundingBox.maxX) * band.width < 24,
+      let time = last.topCandidates(1).first?.string, time.contains(":") || time.contains("："),
+      let senderEnd = parts.dropLast().last,
+      (last.boundingBox.minX - senderEnd.boundingBox.maxX) * band.width > 8
+    else { return nil }
+    let sender = parts.dropLast().compactMap { $0.topCandidates(1).first?.string }
+      .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !sender.isEmpty, !sender.hasSuffix("…"), !sender.hasSuffix("...") else { return nil }
+    return (sender, time)
+  }
+}
+
+@available(macOS 14.0, *)
+@MainActor
+final class HistoryReader {
+  let window: E
+  let field: E
+  let query: String
+  let capture: HistoryCapture
+  let deadline = ProcessInfo.processInfo.systemUptime + 195
+  var messages = [[String: String]]()
+  var skipped = 0
+  var partial = false
+
+  init(_ window: E, query: String, capture: HistoryCapture) {
+    self.window = window
+    self.field = verifiedField(window, expanded: true)
+    self.query = query
+    self.capture = capture
+  }
+
+  func check() {
+    guard wc.isActive, let current = mainWindow(), CFEqual(current, window),
+      historyWindow(current), bounds(window).size == capture.size,
+      kids(window).contains(where: { CFEqual($0, field) && searchField($0) }),
+      str(field, "AXValue") == query,
+      !kids(window).contains(where: { str($0, "AXRole") == "AXSheet" })
+    else { fail("履歴検索の画面が変化したため停止しました") }
+  }
+
+  func list(_ name: String) -> E? {
+    let matches = kids(window).filter { id($0) == name && str($0, "AXRole") == "AXList" }
+    return matches.count == 1 ? matches.first : nil
+  }
+
+  func hit(_ box: E, _ point: CGPoint) -> E {
+    check()
+    var hit: E?
+    guard let current = list(id(box)), CFEqual(current, box), bounds(box).contains(point),
+      AXUIElementCopyElementAtPosition(
+        AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+      let target = hit, CFEqual(target, box) || kids(box).contains(where: { CFEqual(target, $0) })
+    else { fail("履歴検索内の操作位置を確認できません") }
+    return target
+  }
+
+  func scroll(_ box: E, up: Bool = false) {
+    let rect = bounds(box)
+    let p = CGPoint(x: rect.midX, y: rect.midY)
+    let distance = up ? 8000 : -Int32(rect.height * 0.56)
+    guard
+      let event = CGEvent(
+        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+        wheel1: distance, wheel2: 0, wheel3: 0)
+    else { fail("履歴のページを移動できません") }
+    event.location = p
+    _ = hit(box, p)
+    event.post(tap: .cghidEventTap)
+    pause(0.4)
+    check()
+  }
+
+  func rewind(_ box: E) -> Bool {
+    for _ in 0..<12 {
+      if let first = page(box).first, first.index == 0, first.rect.minY >= bounds(box).minY {
+        return true
+      }
+      scroll(box, up: true)
+    }
+    return false
+  }
+
+  func expected() -> Int? {
+    for label in kids(window) where str(label, "AXRole") == "AXStaticText" {
+      let text = str(label, "AXValue")
+      guard text.contains(query),
+        let range = text.range(
+          of: #"^(?:共\s*[0-9]+\s*[条條]|[0-9]+\s*(?:件|results?|messages?))"#,
+          options: [.regularExpression, .caseInsensitive])
+      else { continue }
+      return Int(text[range].filter(\.isNumber))
+    }
+    return nil
+  }
+
+  // Require a change in the detail pane followed by two identical reads.
+  // An unchanged row after a missed click must never inherit a different chat.
+  func select(_ row: HistoryRow, in chats: E, only: Bool) -> E? {
+    let previous = list("message_list").map(page)
+    let p = CGPoint(x: row.rect.midX, y: row.rect.midY)
+    let target = hit(chats, p)
+    let items = kids(chats)
+    guard items.indices.contains(row.index), CFEqual(items[row.index], target),
+      str(target, "AXRole") == "AXStaticText", str(target, "AXTitle") == row.title,
+      bounds(target) == row.rect,
+      let down = CGEvent(
+        mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left
+      ),
+      let up = CGEvent(
+        mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left)
+    else { fail("履歴の候補行が変化したため停止しました") }
+    down.setIntegerValueField(.mouseEventClickState, value: 1)
+    up.setIntegerValueField(.mouseEventClickState, value: 1)
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
+    var prior: [HistoryRow]?
+    for _ in 0..<14 {
+      pause(0.14)
+      check()
+      guard let detail = list("message_list") else { continue }
+      let entries = page(detail)
+      if !entries.isEmpty, entries == prior, only || entries != previous { return detail }
+      prior = entries
+    }
+    return nil
+  }
+
+  func read(_ chat: String, from detail: E) async throws {
+    let total = expected()
+    var seen = [Int: String]()
+    let start = messages.count
+    var stalled = 0
+    if !rewind(detail) {
+      partial = true
+      return
+    }
+    while ProcessInfo.processInfo.systemUptime < deadline {
+      check()
+      let rows = page(detail)
+      let rect = bounds(detail)
+      let frame = bounds(window)
+      guard !rows.isEmpty, let current = list("message_list"), CFEqual(current, detail),
+        expected() == total
+      else {
+        partial = true
+        break
+      }
+      let fresh = rows.filter {
+        seen[$0.index] == nil && $0.rect.minY >= rect.minY && $0.rect.minY + 33 <= rect.maxY
+      }
+      if !fresh.isEmpty {
+        let image = try await capture.image()
+        check()
+        guard rows == page(detail), bounds(window) == frame else {
+          partial = true
+          break
+        }
+        for row in fresh {
+          seen[row.index] = row.title
+          guard let (sender, stamp) = capture.header(row, in: frame, image: image) else { continue }
+          messages.append(["chat": chat, "sender": sender, "stamp": stamp, "title": row.title])
+        }
+        check()
+        guard rows == page(detail) else { fail("読み取り中に履歴が変化しました") }
+      }
+      if let total = total, seen.count >= total { break }
+      scroll(detail)
+      let next = page(detail)
+      if next.contains(where: { seen[$0.index] != nil && seen[$0.index] != $0.title }) {
+        partial = true
+        break
+      }
+      stalled = next == rows ? stalled + 1 : 0
+      if stalled >= 2 { break }
+    }
+    skipped += max(total ?? 0, seen.count) - (messages.count - start)
+    if total != seen.count { partial = true }
+  }
+
+  func run() async throws -> [String: Any] {
+    check()
+    // Never equate inaccessible, delayed or unrecognized results with zero.
+    let empty = "暂无与\"\(query)\"相关的聊天记录"
+    if list("search_list") == nil,
+      kids(window).contains(where: {
+        str($0, "AXRole") == "AXStaticText" && str($0, "AXValue") == empty
+      })
+    {
+      return ["view": "messages", "messages": [], "skipped": 0, "partial": false]
+    }
+    guard let chats = list("search_list"), !page(chats).isEmpty, rewind(chats) else {
+      fail("履歴の検索候補を確認できません。検索条件を確認してください")
+    }
+    var visited = [Int: String]()
+    var stalled = 0
+    while ProcessInfo.processInfo.systemUptime < deadline {
+      check()
+      let rows = page(chats)
+      let visible = rows.filter {
+        bounds(chats).contains(CGPoint(x: $0.rect.midX, y: $0.rect.midY))
+      }
+      guard !visible.isEmpty else {
+        partial = true
+        break
+      }
+      for row in visible {
+        if let title = visited[row.index] {
+          guard row.title == title else { fail("検索候補が変化したため停止しました") }
+          continue
+        }
+        if ProcessInfo.processInfo.systemUptime >= deadline { break }
+        if row.index != visited.count { partial = true }
+        visited[row.index] = row.title
+        let only = rows.count == 1 && rows[0].index == 0
+        var detail = select(row, in: chats, only: only)
+        if detail == nil, visited.count == 1, let other = visible.dropFirst().first {
+          _ = select(other, in: chats, only: false)
+          detail = select(row, in: chats, only: false)
+        }
+        guard let detail = detail, !row.title.isEmpty else {
+          partial = true
+          continue
+        }
+        try await read(row.title, from: detail)
+      }
+      if ProcessInfo.processInfo.systemUptime >= deadline { break }
+      scroll(chats)
+      let next = page(chats)
+      stalled = next == rows ? stalled + 1 : 0
+      if stalled >= 2 {
+        if let last = rows.last, last.rect.maxY > bounds(chats).maxY { partial = true }
+        break
+      }
+    }
+    if ProcessInfo.processInfo.systemUptime >= deadline { partial = true }
+    return [
+      "view": "messages", "messages": messages, "skipped": skipped,
+      "partial": partial || skipped > 0,
+    ]
+  }
+}
+
+@MainActor
+func searchAllChats() async {
   let data = FileHandle.standardInput.readDataToEndOfFile()
   guard let query = String(data: data, encoding: .utf8),
     !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
     query.unicodeScalars.count <= 200,
     query.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
   else { fail("検索語は改行や制御文字を含めず200文字以内で指定してください") }
+  let messages = mode.contains("--messages")
+  if messages {
+    guard #available(macOS 14.0, *), CGPreflightScreenCaptureAccess() else {
+      fail("送信者の読み取りにはmacOS 14以降とターミナルの画面収録権限が必要です")
+    }
+    _ = NSApplication.shared
+  }
+  if !wc.isActive, let history = mainWindow(), historyWindow(history) {
+    _ = AXUIElementSetAttributeValue(root, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    _ = AXUIElementPerformAction(history, kAXRaiseAction as CFString)
+    pause(0.45)
+  }
   if !wc.isActive {
     // An accessory process cannot reliably transfer focus with activate() alone.
     let open = Process()
@@ -269,7 +617,7 @@ func searchAllChats() {
       try open.run()
       open.waitUntilExit()
     } catch { fail("WeChatを前面に表示してください") }
-    for _ in 0..<15 where !wc.isActive { usleep(100000) }
+    for _ in 0..<15 where !wc.isActive { pause(0.1) }
     usleep(200000)
   }
   guard wc.isActive, let window = mainWindow() else { fail("WeChatを前面に表示してください") }
@@ -278,9 +626,10 @@ func searchAllChats() {
   guard let old = attr(field, "AXValue") as? String, old.isEmpty || old == query else {
     fail("既存の検索語を保護するため停止しました。検索欄を空にしてください")
   }
-  focusSearch(field, expanded: expanded)
+  if old.isEmpty || !expanded { focusSearch(field, expanded: expanded) }
   guard wc.isActive, CFEqual(field, verifiedField(window, expanded: expanded)),
-    attr(field, "AXValue") as? String == old, attr(field, "AXFocused") as? Bool == true
+    attr(field, "AXValue") as? String == old,
+    (expanded && old == query) || attr(field, "AXFocused") as? Bool == true
   else { fail("検索欄の状態が変わりました。再実行してください") }
   if old.isEmpty {
     var settable = DarwinBoolean(false)
@@ -292,14 +641,35 @@ func searchAllChats() {
     else { fail("検索欄に入力できません。WeChatで検索してください") }
   }
   var stable = stableResults(window, field, query, expanded: expanded)
-  if !expanded && mode.contains("--expand") {
-    guard let rows = stable else { fail("「すべて表示」を特定できません。検索欄の結果を確認してください") }
+  var active = window
+  if !expanded && (messages || mode.contains("--expand")) {
+    guard let rows = stable else {
+      fail("「すべて表示」を確認できません。候補が少ない場合は履歴検索の専用画面を開き、検索欄を空にして再実行してください")
+    }
     let next = expandHistory(window, field, query, rows: rows)
+    active = next
     expanded = true
     stable = stableResults(next, verifiedField(next, expanded: true), query, expanded: true)
   }
   var result: [String: Any] = ["view": expanded ? "history" : "sidebar"]
-  if let rows = stable {
+  if messages {
+    guard #available(macOS 14.0, *), expanded, historyWindow(active) else { fail("履歴検索を開けません") }
+    do {
+      let capture = try await HistoryCapture.start(active)
+      let reader = HistoryReader(active, query: query, capture: capture)
+      result = try await reader.run()
+      if old.isEmpty {
+        reader.check()
+        let entered = reader.field
+        if str(entered, "AXValue") == query,
+          AXUIElementSetAttributeValue(entered, kAXValueAttribute as CFString, "" as CFString)
+            != .success
+        {
+          fputs("検索語がWeChatの検索欄に残っています\n", stderr)
+        }
+      }
+    } catch { fail("送信者の読み取りに失敗しました。画面収録権限を確認してください") }
+  } else if let rows = stable {
     result["visibleRows"] = rows.count
     if CommandLine.arguments.last == "--labels" { result["labels"] = rows }
   }
@@ -311,9 +681,10 @@ func searchAllChats() {
 
 let mode = Array(CommandLine.arguments.dropFirst())
 if mode.starts(with: ["--global-search", "--stdin"]),
-  mode.dropFirst(2).allSatisfy({ ["--expand", "--labels"].contains($0) })
+  mode == ["--global-search", "--stdin", "--messages"]
+    || mode.dropFirst(2).allSatisfy({ ["--expand", "--labels"].contains($0) })
 {
-  searchAllChats()
+  await searchAllChats()
   exit(0)
 }
 

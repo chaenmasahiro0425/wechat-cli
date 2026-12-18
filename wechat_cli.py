@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from chat_filters import TOPICS, matches_topic, normalize
-from chat_history import read_history
+from chat_history import history_message, read_history
 
 ROOT = Path(__file__).resolve().parent
 # Header dates are parsed separately from message bodies. Never normalize
@@ -134,6 +134,14 @@ def arguments():
     )
     select = p.add_argument_group("絞り込み（すべての条件に一致）")
     select.add_argument(
+        "--messages",
+        action="store_true",
+        help="全体検索の履歴から会話名・送信者・日時・本文を一覧取得（Mac）",
+    )
+    select.add_argument(
+        "--literal", action="store_true", help="履歴検索結果の本文に検索語を含むものだけを残す"
+    )
+    select.add_argument(
         "--expand", action="store_true", help="Macの履歴候補で「すべて表示」をクリック"
     )
     select.add_argument("--chat", type=nonempty, help="履歴の会話名を部分一致で絞る")
@@ -191,10 +199,16 @@ def arguments():
         )
     ):
         p.error("--topics は単独または --json と一緒に指定してください")
+    if a.literal and not a.messages:
+        p.error("--literal は --all-chats --messages と一緒に使ってください")
+    if a.messages and not a.all_chats:
+        p.error("--messages は --all-chats と一緒に使ってください")
     if a.expand and not a.all_chats:
         p.error("--expand は --all-chats 専用です")
-    if a.all_chats:
-        if (
+    if (
+        a.all_chats
+        and not a.messages
+        and (
             a.lines
             or a.topic
             or a.no_quotes
@@ -204,14 +218,13 @@ def arguments():
             or a.sender
             or a.exact_sender
             or a.last is not None
-        ):
-            p.error(
-                "--all-chats はWeChat上に結果を表示します。絞り込みには --history を使ってください"
-            )
-        if len(a.contains or []) + int(a.ask) != 1:
-            p.error("--all-chats は -q 1つまたは --ask と一緒に指定してください")
-    if a.chat and not a.history:
-        p.error("--chat は --history と一緒に指定してください")
+        )
+    ):
+        p.error("全体検索のメッセージを絞り込む場合は --messages を指定してください")
+    if a.all_chats and len(a.contains or []) + int(a.ask) != 1:
+        p.error("--all-chats は -q 1つまたは --ask と一緒に指定してください")
+    if a.chat and not (a.history or a.messages):
+        p.error("--chat は --history または --all-chats --messages と一緒に指定してください")
     if a.before and (a.lines or a.visible):
         p.error("--before には送信日時が必要です")
     if a.before and isinstance(a.since, datetime) and a.before <= a.since:
@@ -270,16 +283,19 @@ def open_global_search(args):
         raise ValueError("先に make を実行してください")
     # Keep the query out of the helper's argument list and the system clipboard.
     command = [str(exe), "--global-search", "--stdin"]
-    if args.expand:
+    if args.messages:
+        command.append("--messages")
+    elif args.expand:
         command.append("--expand")
-    labels = args.json and not args.summary
+    labels = args.json and not args.summary and not args.messages
     if labels:
         command.append("--labels")
+    started = datetime.now().date()
     result = subprocess.run(
         command,
         input=args.contains[0].encode("utf-8"),
         stdout=subprocess.PIPE,
-        timeout=15,
+        timeout=240 if args.messages else 15,
         check=False,
     )
     if result.returncode == 2:
@@ -290,6 +306,10 @@ def open_global_search(args):
         native = json.loads(result.stdout)
     except ValueError:
         raise ValueError("読み取りツールを make で更新してください") from None
+    if args.messages:
+        if started != datetime.now().date():
+            raise ValueError("日付が変わりました。日時を正しく読むため再実行してください")
+        return display_native_messages(native, args)
     if not isinstance(native, dict) or native.get("view") not in ("sidebar", "history"):
         raise ValueError("検索画面を確認できません")
     if args.expand and native["view"] != "history":
@@ -378,6 +398,10 @@ def searchable_text(row, a):
 def select_rows(rows, a):
     sender = normalize(a.sender or a.exact_sender or "")
     queries = [normalize(q) for q in (a.contains or [])]
+    # Native search also returns orthographic variants. Keep its matches
+    # unless the caller requests a literal match or excludes quoted text.
+    if a.messages and not (a.no_quotes or a.literal):
+        queries = []
     chat = normalize(a.chat or "")
     for row in rows:
         if chat and chat not in normalize(row["chat"]):
@@ -414,9 +438,47 @@ def topic_counts(rows, a):
     return total, counts
 
 
-def display(rows, a):
+def display_native_messages(native, args):
+    if not isinstance(native, dict) or native.get("view") != "messages":
+        raise ValueError("履歴の本文を取得できません。make で読み取りツールを更新してください")
+    if not isinstance(native.get("messages"), list) or type(native.get("partial")) is not bool:
+        raise ValueError("履歴の取得状況を確認できません")
+    skipped = native.get("skipped")
+    if type(skipped) is not int or skipped < 0:
+        raise ValueError("履歴の未取得件数を確認できません")
+    rows = []
+    today = datetime.now().date()
+    for item in native["messages"]:
+        # Neither arbitrary accessibility attributes nor search snippets belong
+        # in the result. Keep only fields verified for a single message.
+        try:
+            rows.append(history_message(item, today))
+        except (TypeError, ValueError):
+            skipped += 1
+    partial = native["partial"] or bool(skipped)
+    subset = ordered(select_rows(rows, args), args)
+    if not args.json:
+        print(
+            "Mac上の検索結果です。送信者名は文字認識のため読み違いがあり得ます。", file=sys.stderr
+        )
+        if partial:
+            reason = (
+                f"読み取れない行が{skipped}件ありました。"
+                if skipped
+                else "未確認のページがあります。"
+            )
+            print("取得は一部です。" + reason, file=sys.stderr)
+    count = display(subset, args, {"partial": partial, "skipped": skipped, "senderSource": "ocr"})
+    if partial:
+        return 3
+    return 0 if count else 1
+
+
+def display(rows, a, coverage=None):
     scope = "history" if a.history else "visible" if a.visible else "lines" if a.lines else "input"
     result = {"scope": scope, "historyComplete": False}
+    if coverage is not None:
+        result.update(scope="all-chats", **coverage)
     if a.summary:
         total, counts = topic_counts(rows, a)
         if a.json:
@@ -436,7 +498,7 @@ def display(rows, a):
         if not rows:
             print("一致するメッセージはありません。条件を減らしてお試しください。", file=sys.stderr)
             return 0
-        order = "日時順" if a.history else "入力順"
+        order = "日時順" if a.history or a.messages else "入力順"
         print(f"{Path(sys.argv[0]).name}  ·  {len(rows)}件を表示  ·  {order}")
     for row in rows:
         if tty:
@@ -454,7 +516,7 @@ def display(rows, a):
 
 
 def ordered(rows, args):
-    if args.history:
+    if args.history or args.messages:
         if args.last:
             # Break timestamp ties with input order, retaining duplicate messages.
             latest = heapq.nlargest(

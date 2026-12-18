@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Local, read-only WeChat trip notes."""
+import argparse
+import json
+import re
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+STAMP = re.compile(
+    r"(?m)^([^\n]+)\n[ \t]*(\d{4})年(\d{1,2})月(\d{1,2})日"
+    r"[ \t]*(\d{1,2}):(\d{2})(?::(\d{2}))?[ \t]*$"
+)
+TOPICS = {
+    "time": r"\d{1,2}[:：点時]\d*|上午|下午|明天|明日|集合|改期|推迟|提前|変更",
+    "place": r"地址|入口|大厅|大堂|集合|酒店|机场|车站|路\d|空港|ホテル|駅|住所",
+    "ride": r"司机|车牌|接机|接送|打车|高铁|航班|タクシー|配車|新幹線",
+}
+
+
+def parse(raw):
+    raw = raw.replace("\r\n", "\n").replace("\r", "\n")
+    hits = list(STAMP.finditer(raw))
+    if not hits or raw[:hits[0].start()].strip():
+        raise ValueError("unsupported transcript")
+    for i, hit in enumerate(hits):
+        end = hits[i+1].start() if i+1 < len(hits) else len(raw)
+        dt = datetime(*map(int, hit.groups("0")[1:]))
+        yield dict(time=dt.isoformat(" "), sender=hit[1].strip(),
+                   text=raw[hit.end():end].strip())
+
+
+def main():
+    p = argparse.ArgumentParser(description="WeChatの出張連絡を手元で検索")
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--demo", action="store_true", help="架空の会話で試す")
+    src.add_argument("--stdin", action="store_true", help="標準入力")
+    src.add_argument("--clipboard", action="store_true", help="Macのコピー内容")
+    src.add_argument("--visible", metavar="NAME", help="Macの選択中の会話名")
+    p.add_argument("--topic", choices=TOPICS, help="本文から時刻・場所・移動の候補を検索")
+    p.add_argument("-q", "--contains")
+    p.add_argument("-s", "--sender")
+    p.add_argument("--since", help="各日のHH:MM以降")
+    p.add_argument("-n", "--last", type=int)
+    p.add_argument("--json", action="store_true")
+    a = p.parse_args()
+    if a.last is not None and a.last < 1:
+        p.error("件数は1以上です")
+    if a.visible is not None and (not a.visible.strip() or a.sender or a.since):
+        p.error("画面からは送信者・時刻を特定できません。会話名を指定してください")
+    try:
+        since = datetime.strptime(a.since, "%H:%M").time() if a.since else None
+        if a.visible:
+            exe = ROOT / "wxread"
+            if not exe.is_file():
+                p.error("先に make を実行してください")
+            texts = json.loads(subprocess.check_output([str(exe), a.visible]))
+            rows = [dict(text=t) for t in texts]
+        else:
+            if a.demo:
+                raw = (ROOT / "demo.txt").read_text(encoding="utf-8")
+            elif a.clipboard:
+                raw = subprocess.check_output(["/usr/bin/pbpaste"]).decode()
+            else:
+                raw = sys.stdin.read()
+            rows = list(parse(raw))
+    except subprocess.CalledProcessError:
+        return 2
+    except (ValueError, OSError):
+        p.error("日時と入力形式を確認してください。例は demo.txt を参照")
+    rows = [r for r in rows
+            if (not a.sender or a.sender.casefold() in r["sender"].casefold())
+            and (not since or datetime.fromisoformat(r["time"]).time() >= since)
+            and (not a.contains or a.contains.casefold() in r["text"].casefold())
+            and (not a.topic or re.search(TOPICS[a.topic], r["text"]))]
+    if a.last:
+        rows = rows[-a.last:]
+    if a.json:
+        print(json.dumps(dict(scope="visible" if a.visible else "input",
+                              historyComplete=False, messages=rows), ensure_ascii=False))
+    else:
+        for row in rows:
+            if "time" in row:
+                print(row["time"], row["sender"])
+            print(re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", row["text"]))
+    return 0 if rows else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

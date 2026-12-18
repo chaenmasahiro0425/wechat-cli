@@ -1,4 +1,4 @@
-# WeChat CLI · wechat-cli
+# wechat-cli
 
 [日本語](../README.md) · [English](en.md) · [20 秒演示](wechat-cli.mp4?raw=true)
 

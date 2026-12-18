@@ -1,8 +1,8 @@
-# WeChat CLI · wechat-cli
+# wechat-cli
 
-**仕事の締切も、友だちとの約束も。** WeChatからコピーしたメッセージを、好きな言葉や14種類の分類で検索できます。日本語・中国語・英語のキーワードに対応した非公式の読み取り専用ツールです。
+**仕事の締切も友だちとの約束も。** WeChatからコピーしたメッセージを好きな言葉や14種類の分類で検索できます。日本語・中国語・英語のキーワードに対応した非公式の読み取り専用ツールです。
 
-[English](docs/en.md)　·　[简体中文](docs/zh-CN.md)　·　[20秒の動画を見る](docs/wechat-cli.mp4?raw=true)　·　[コマンド一覧](docs/guide.md)
+[English](docs/en.md) · [简体中文](docs/zh-CN.md) · [動画（20秒）](docs/wechat-cli.mp4?raw=true) · [使い方](docs/guide.md)
 
 [![企画書の締切、荷物の受取場所、ランチの約束を架空の会話から探す20秒のデモ](docs/wechat-cli.gif)](docs/wechat-cli.mp4?raw=true)
 

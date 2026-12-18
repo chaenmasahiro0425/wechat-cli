@@ -1,90 +1,230 @@
 #!/usr/bin/env python3
 """Local, read-only WeChat trip notes."""
+
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
 
+from trip_filters import TOPICS, matches_topic, normalize
+
 ROOT = Path(__file__).resolve().parent
+# Header dates are parsed separately from message bodies. Never normalize
+# the original body or sender just to make a search match.
 STAMP = re.compile(
-    r"(?m)^([^\n]+)\n[ \t]*(\d{4})年(\d{1,2})月(\d{1,2})日"
-    r"[ \t]*(\d{1,2}):(\d{2})(?::(\d{2}))?[ \t]*$"
+    r"(?P<year>\d{4})(?:年|(?P<sep>[-/]))(?P<month>\d{1,2})"
+    r"(?(sep)(?P=sep)|月)(?P<day>\d{1,2})(?(sep)\s+|日\s*)"
+    r"(?:(?P<period>午前|午後|上午|下午|am|pm)\s*)?"
+    r"(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::(?P<second>\d{2}))?"
 )
-TOPICS = {
-    "time": r"\d{1,2}[:：点時]\d*|上午|下午|明天|明日|集合|改期|推迟|提前|変更",
-    "place": r"地址|入口|大厅|大堂|集合|酒店|机场|车站|路\d|空港|ホテル|駅|住所",
-    "ride": r"司机|车牌|接机|接送|打车|高铁|航班|タクシー|配車|新幹線",
-}
+DATE_LIKE = re.compile(
+    r"\d{4}(?:年\d{1,2}月\d{1,2}日|[-/]\d{1,2}[-/]\d{1,2})\s*(?:(?:午[前後]|[上下]午|am|pm)\s*)?\d{1,2}:[a-z0-9:]*"
+)
+CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def timestamp(match):
+    year, month, day, hour, minute, second = (
+        int(match[name] or 0) for name in ("year", "month", "day", "hour", "minute", "second")
+    )
+    if match["period"]:
+        if not 1 <= hour <= 12:
+            raise ValueError("invalid 12-hour time")
+        hour = hour % 12 + (12 if match["period"] in ("午後", "下午", "pm") else 0)
+    return datetime(year, month, day, hour, minute, second)
 
 
 def parse(raw):
-    raw = raw.replace("\r\n", "\n").replace("\r", "\n")
-    hits = list(STAMP.finditer(raw))
-    if not hits or raw[:hits[0].start()].strip():
-        raise ValueError("unsupported transcript")
-    for i, hit in enumerate(hits):
-        end = hits[i+1].start() if i+1 < len(hits) else len(raw)
-        dt = datetime(*map(int, hit.groups("0")[1:]))
-        yield dict(time=dt.isoformat(" "), sender=hit[1].strip(),
-                   text=raw[hit.end():end].strip())
+    lines = raw.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    start = 0
+    current = None
+    for i, line in enumerate(lines):
+        if not line.strip() or not line.lstrip()[0].isdigit():
+            continue
+        value = normalize(line.strip())
+        match = STAMP.fullmatch(value)
+        if not match:
+            # A dated sentence in the body is not a transcript header.
+            if DATE_LIKE.fullmatch(value):
+                raise ValueError(f"{i + 1}行目の日時を確認してください")
+            continue
+        if i <= start or not lines[i - 1].strip():
+            raise ValueError(f"{i + 1}行目の日時の直前に送信者が必要です")
+        body = "\n".join(lines[start : i - 1]).strip()
+        if current:
+            if not body:
+                raise ValueError(f"{i}行目の前の本文が空です")
+            yield dict(**current, text=body)
+        elif body:
+            raise ValueError("先頭に余分な行があります。送信者からコピーしてください")
+        try:
+            dt = timestamp(match)
+        except ValueError:
+            raise ValueError(f"{i + 1}行目の日付・時刻が無効です") from None
+        current = {"time": dt.isoformat(" "), "sender": lines[i - 1].strip()}
+        start = i + 1
+    if not current:
+        raise ValueError("送信者・日時・本文を改行で区切ってください（例は demo.txt）")
+    body = "\n".join(lines[start:]).strip()
+    if not body:
+        raise ValueError("最後の本文が空です")
+    yield dict(**current, text=body)
 
 
-def main():
-    p = argparse.ArgumentParser(description="WeChatの出張連絡を手元で検索")
-    src = p.add_mutually_exclusive_group(required=True)
+def nonempty(value):
+    if not value.strip():
+        raise argparse.ArgumentTypeError("空の検索条件は使えません")
+    return value
+
+
+def parse_since(value):
+    value = normalize(value.strip())
+    try:
+        if re.fullmatch(r"\d{1,2}:\d{2}", value):
+            return datetime.strptime(value, "%H:%M").time()
+        if re.fullmatch(r"\d{4}-\d\d-\d\d(?:[ t]\d\d:\d\d)?", value):
+            return datetime.fromisoformat(value)
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("HH:MM または YYYY-MM-DD HH:MM で指定してください")
+
+
+def arguments():
+    p = argparse.ArgumentParser(
+        description="WeChatの出張連絡をローカル検索。会話は送信・保存しません。",
+        allow_abbrev=False,
+        add_help=False,
+        epilog="例  ./wxtrip --demo --topic change -n 1",
+    )
+    p.add_argument("-h", "--help", action="help", help="このヘルプを表示")
+    src = p.add_argument_group("入力を1つ選択").add_mutually_exclusive_group(required=True)
     src.add_argument("--demo", action="store_true", help="架空の会話で試す")
-    src.add_argument("--stdin", action="store_true", help="標準入力")
+    src.add_argument("--stdin", action="store_true", help="UTF-8の標準入力")
     src.add_argument("--clipboard", action="store_true", help="Macのコピー内容")
-    src.add_argument("--visible", metavar="NAME", help="Macの選択中の会話名")
-    p.add_argument("--topic", choices=TOPICS, help="本文から時刻・場所・移動の候補を検索")
-    p.add_argument("-q", "--contains")
-    p.add_argument("-s", "--sender")
-    p.add_argument("--since", help="各日のHH:MM以降")
-    p.add_argument("-n", "--last", type=int)
-    p.add_argument("--json", action="store_true")
+    src.add_argument(
+        "--visible", metavar="NAME", type=nonempty, help="Macの選択中の会話名（実験機能）"
+    )
+    select = p.add_argument_group("絞り込み（すべての条件に一致）")
+    select.add_argument("--topic", choices=TOPICS, help="時刻 / 場所 / 移動 / 変更・取消の候補")
+    select.add_argument("-q", "--contains", type=nonempty, metavar="TEXT", help="本文の部分一致")
+    sender = select.add_mutually_exclusive_group()
+    sender.add_argument("-s", "--sender", type=nonempty, metavar="NAME", help="送信者の部分一致")
+    sender.add_argument(
+        "--exact-sender", type=nonempty, metavar="NAME", help="送信者の完全一致（表記を正規化）"
+    )
+    select.add_argument(
+        "--since", type=parse_since, metavar="WHEN", help="毎日の HH:MM または指定日時以降"
+    )
+    select.add_argument("-n", "--last", type=int, metavar="N", help="一致した末尾N件を入力順に表示")
+    p.add_argument("--json", action="store_true", help="処理用のJSONを出力")
     a = p.parse_args()
     if a.last is not None and a.last < 1:
         p.error("件数は1以上です")
-    if a.visible is not None and (not a.visible.strip() or a.sender or a.since):
-        p.error("画面からは送信者・時刻を特定できません。会話名を指定してください")
-    try:
-        since = datetime.strptime(a.since, "%H:%M").time() if a.since else None
+    if a.visible and (a.sender or a.exact_sender or a.since is not None):
+        p.error("画面からは送信者・時刻を特定できません")
+    return p, a
+
+
+def read_input(a):
+    if a.visible or a.clipboard:
+        if sys.platform != "darwin":
+            raise ValueError("Mac専用です。他の環境では --stdin または --demo を使ってください")
         if a.visible:
             exe = ROOT / "wxread"
             if not exe.is_file():
-                p.error("先に make を実行してください")
-            texts = json.loads(subprocess.check_output([str(exe), a.visible]))
-            rows = [dict(text=t) for t in texts]
-        else:
-            if a.demo:
-                raw = (ROOT / "demo.txt").read_text(encoding="utf-8")
-            elif a.clipboard:
-                raw = subprocess.check_output(["/usr/bin/pbpaste"]).decode()
-            else:
-                raw = sys.stdin.read()
-            rows = list(parse(raw))
-    except subprocess.CalledProcessError:
-        return 2
-    except (ValueError, OSError):
-        p.error("日時と入力形式を確認してください。例は demo.txt を参照")
-    rows = [r for r in rows
-            if (not a.sender or a.sender.casefold() in r["sender"].casefold())
-            and (not since or datetime.fromisoformat(r["time"]).time() >= since)
-            and (not a.contains or a.contains.casefold() in r["text"].casefold())
-            and (not a.topic or re.search(TOPICS[a.topic], r["text"]))]
-    if a.last:
-        rows = rows[-a.last:]
-    if a.json:
-        print(json.dumps(dict(scope="visible" if a.visible else "input",
-                              historyComplete=False, messages=rows), ensure_ascii=False))
+                raise ValueError("先に make を実行してください")
+            result = subprocess.check_output([str(exe), a.visible], timeout=15)
+            try:
+                texts = json.loads(result)
+            except ValueError:
+                raise ValueError(
+                    "画面の読み取りに失敗しました。--clipboard をお試しください"
+                ) from None
+            if (
+                not isinstance(texts, list)
+                or not texts
+                or not all(isinstance(t, str) and t.strip() for t in texts)
+            ):
+                raise ValueError("画面の読み取り結果が不正です。--clipboard をお試しください")
+            return [{"text": t} for t in texts]
+        data = subprocess.check_output(["/usr/bin/pbpaste"], timeout=10)
+    elif a.demo:
+        data = (ROOT / "demo.txt").read_bytes()
     else:
-        for row in rows:
-            if "time" in row:
-                print(row["time"], row["sender"])
-            print(re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", row["text"]))
+        data = sys.stdin.buffer.read()
+    return list(parse(data.decode("utf-8")))
+
+
+def select_rows(rows, a):
+    sender = normalize(a.sender or a.exact_sender or "")
+    query = normalize(a.contains or "")
+    for row in rows:
+        if sender:
+            name = normalize(row["sender"])
+            if sender not in name or (a.exact_sender and name != sender):
+                continue
+        if a.since is not None:
+            dt = datetime.fromisoformat(row["time"])
+            if (dt if isinstance(a.since, datetime) else dt.time()) < a.since:
+                continue
+        text = normalize(row["text"])
+        if query in text and (not a.topic or matches_topic(text, a.topic)):
+            yield row
+
+
+def display(rows, a):
+    if a.json:
+        print(
+            json.dumps(
+                {
+                    "scope": "visible" if a.visible else "input",
+                    "historyComplete": False,
+                    "messages": rows,
+                },
+                ensure_ascii=False,
+            )
+        )
+        return
+    tty = sys.stdout.isatty()
+    color = tty and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
+    if tty:
+        if not rows:
+            print("一致するメッセージはありません。条件を減らしてお試しください。", file=sys.stderr)
+            return
+        print(f"wxtrip  ·  {len(rows)}件を表示  ·  入力順")
+    for row in rows:
+        if tty:
+            print()
+        if "time" in row:
+            sender = CONTROLS.sub("", row["sender"])
+            if color:
+                print(f"\033[36m{row['time']}\033[0m  \033[1m{sender}\033[0m")
+            else:
+                print(row["time"], sender)
+        print(CONTROLS.sub("", row["text"]))
+
+
+def main():
+    parser, args = arguments()
+    try:
+        rows = list(select_rows(read_input(args), args))
+    except subprocess.TimeoutExpired:
+        parser.error("取得がタイムアウトしました。--stdin をお試しください")
+    except subprocess.CalledProcessError:
+        parser.error("取得できませんでした。--stdin をお試しください")
+    except OSError:
+        parser.error("入力を読み取れません。ファイルや実行権限を確認してください")
+    except UnicodeError:
+        parser.error("入力にはUTF-8を使ってください")
+    except ValueError as error:
+        parser.error(str(error))
+    if args.last:
+        rows = rows[-args.last :]
+    display(rows, args)
     return 0 if rows else 1
 
 

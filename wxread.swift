@@ -48,13 +48,21 @@ func view() -> [E] {
 
 guard CommandLine.arguments.count == 2 else { fail("会話名を指定してください") }
 let name = CommandLine.arguments[1]
+guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+  fail("会話名を指定してください")
+}
 
-func checkedView() -> [E] {
+func unique(_ ui: [E], _ identifier: String) -> E {
+  let matches = ui.filter { id($0) == identifier }
+  guard matches.count == 1 else { fail("会話画面を一意に確認できません") }
+  return matches[0]
+}
+
+func checkedView() -> (session: E, messages: E) {
   let ui = view()
-  guard let label = ui.first(where: { id($0) == "current_chat_name_label" }),
-    str(label, "AXValue") == name,
-    let list = ui.first(where: { id($0) == "session_list" })
-  else {
+  let label = unique(ui, "current_chat_name_label")
+  let list = unique(ui, "session_list")
+  guard str(label, "AXValue") == name else {
     fail("対象の会話を選択し、会話一覧にも表示してください")
   }
   let hits = kids(list).filter { id($0) == "session_item_" + name }
@@ -64,15 +72,15 @@ func checkedView() -> [E] {
   guard !preview.isEmpty, !markers.contains(where: { preview.contains($0) }) else {
     fail("下書き表示中、または表示を確認できません")
   }
-  return ui
+  return (hits[0], unique(ui, "chat_message_list"))
 }
 
 let before = checkedView()
-guard let messages = before.first(where: { id($0) == "chat_message_list" }) else {
-  fail("表示中のメッセージを取得できません")
-}
-let rows = kids(messages).filter { id($0) == "chat_bubble_item_view" }
+let rows = kids(before.messages).filter { id($0) == "chat_bubble_item_view" }
   .map { str($0, "AXTitle") }.filter { !$0.isEmpty }
-_ = checkedView()
+let after = checkedView()
+guard CFEqual(before.session, after.session), CFEqual(before.messages, after.messages) else {
+  fail("読み取り中に会話画面が変化しました。もう一度実行してください")
+}
 guard !rows.isEmpty else { fail("読み取れるメッセージがありません") }
 FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: rows))

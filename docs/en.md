@@ -49,7 +49,11 @@ On a Mac, paste the command into your terminal first. Copy the relevant messages
 
 ## Find older messages across chats
 
-On macOS, run `make`, allow Accessibility for your terminal and open the WeChat chat list. Run `./wechat-cli --all-chats --ask` to enter a query privately in the terminal. The query appears in WeChat. Add `--expand` to click View All when available. Leave the mouse still while searching. The [Mac integration](mac.md) is experimental. Results depend on the history available to the Mac app. WeChat may retain queries.
+To list matching messages in the terminal, use `./wechat-cli --all-chats --messages --ask` after setup. This experimental mode needs macOS 14+, Screen Recording and Accessibility. Leave WeChat in front while the CLI scrolls the dedicated history results. If View All is missing, start from an empty dedicated history search window. The Simplified Chinese UI is the primary target.
+
+The CLI reads chat names and bodies via Accessibility. It uses on-device OCR on message headers for sender names and timestamp checks. Names may be misread. Images are never saved. Use `--literal` for a normalized substring match, `--summary` for counts or `--json` for `chat`, `sender`, `time` and `text`. Exit 3 indicates partial retrieval. Exit 1 means no matches, 2 means an error and 0 means matches. Results cover searchable history on this Mac only.
+
+To open the search UI only, run `make`, allow Accessibility for your terminal and open the WeChat chat list. Run `./wechat-cli --all-chats --ask` to enter a query privately in the terminal. The query appears in WeChat. Add `--expand` to click View All when available. Leave the mouse still while searching. The [Mac integration](mac.md) is experimental. Results depend on the history available to the Mac app. WeChat may retain queries.
 
 `--summary --json` reports the visible candidate row count or `null` if unclear. `--json` alone may include private labels. Exit 0 confirms that the query was entered. This does not confirm a match or complete history.
 

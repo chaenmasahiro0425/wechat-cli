@@ -28,19 +28,43 @@ python3 wxtrip --demo --topic change -n 1
 
 ## 自分の会話で使う
 
-1. 下の表からコマンドを選び、ターミナルに貼り付けます。まだEnterは押しません。
+1. 下からコマンドを1つ選び、ターミナルに貼り付けます。まだEnterは押しません。
 2. Mac版WeChatで必要なメッセージだけを複数選択し、送信者と日時を含めてコピーします。
 3. ターミナルに戻ってEnterを押します。
 
-| 探したい連絡 | コマンド |
-| --- | --- |
-| 変更・取消を直近3件 | `./wxtrip --clipboard --topic change -n 3` |
-| 時刻や遅れ | `./wxtrip --clipboard --topic time` |
-| 住所やホテルの入口 | `./wxtrip --clipboard --topic place` |
-| 送迎・運転手・車のナンバー | `./wxtrip --clipboard --topic ride` |
-| 表示名が「小雨」で各日9時以降 | `./wxtrip --clipboard --exact-sender 小雨 --since 09:00` |
+**変更・取消を直近3件**
 
-**ファイルからも検索できます。** 送信者・日時・本文を改行で区切ったUTF-8のテキストを使います。本文は複数行でも構いません。
+```sh
+./wxtrip --clipboard --topic change -n 3
+```
+
+**時刻や遅れ**
+
+```sh
+./wxtrip --clipboard --topic time
+```
+
+**住所やホテルの入口**
+
+```sh
+./wxtrip --clipboard --topic place
+```
+
+**送迎・運転手・車のナンバー**
+
+```sh
+./wxtrip --clipboard --topic ride
+```
+
+**表示名が「小雨」で各日9時以降**
+
+```sh
+./wxtrip --clipboard --exact-sender 小雨 --since 09:00
+```
+
+## ファイルから検索する
+
+送信者・日時・本文を改行で区切ったUTF-8のテキストを使います。本文は複数行でも構いません。
 
 ```sh
 python3 wxtrip --stdin -q 东门 --json < demo.txt

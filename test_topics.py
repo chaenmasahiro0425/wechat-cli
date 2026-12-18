@@ -109,3 +109,64 @@ class TopicTests(unittest.TestCase):
         ):
             with self.subTest(message=message):
                 self.assertFalse(matches_topic(normalize(message), "change"))
+
+    def test_calendar_and_weekdays(self):
+        for text in (
+            "次の見学は３月２７日です",
+            "约在月底的27号",
+            "改到１１號吧",
+            "火曜日に伺います",
+            "星期五见",
+            "下週三出發",
+            "坐哪班车，几号走？",
+            "来週の定例",
+            "周末出发",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(matches_topic(normalize(text), "time"))
+        self.assertTrue(matches_topic(normalize("改到１１號吧"), "change"))
+
+    def test_date_lookalikes(self):
+        for text in (
+            "6号車です",
+            "地铁2号线",
+            "去7号门",
+            "入口在３號樓",
+            "中山路18号",
+            "12号航站楼",
+            "新幹線のぞみ12号",
+            "工期は3日間",
+            "あと2日で完成",
+            "貨物の番号は102号",
+            "32日",
+            "第1号",
+            "6号室で待ちます",
+            "3号馆",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(matches_topic(normalize(text), "time"))
+
+    def test_numbered_venues_not_calendar_days(self):
+        for text in (
+            "请到２号馆",
+            "前往B12号楼",
+            "第３號門見",
+            "5号出口",
+            "去一号厅",
+            "服务台在9号 航站楼",
+            "入場は3番口から",
+            "受付は２階です",
+            "二號棟集合",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(matches_topic(normalize(text), "place"))
+                self.assertFalse(matches_topic(normalize(text), "time"))
+        for text in ("12号車", "4号线", "３号機", "明日5号发货"):
+            with self.subTest(text=text):
+                self.assertFalse(matches_topic(normalize(text), "place"))
+
+    def test_day_and_venue_in_one_sentence(self):
+        text = normalize("改到６号，在5号馆集合")
+        self.assertTrue(matches_topic(text, "time"))
+        self.assertTrue(matches_topic(text, "place"))
+        self.assertTrue(matches_topic(text, "change"))

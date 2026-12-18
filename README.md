@@ -13,7 +13,8 @@ Python 3.9以上とGitがあれば試せます。デモには[架空の会話](d
 ```sh
 git clone https://github.com/chaenmasahiro0425/wechat-trip-cli.git
 cd wechat-trip-cli
-python3 wxtrip --demo --topic change -n 1
+python3 wxtrip --demo \
+  --topic change -n 1
 ```
 
 ```text
@@ -35,31 +36,37 @@ python3 wxtrip --demo --topic change -n 1
 **変更・取消を直近3件**
 
 ```sh
-./wxtrip --clipboard --topic change -n 3
+./wxtrip --clipboard \
+  --topic change -n 3
 ```
 
 **時刻や遅れ**
 
 ```sh
-./wxtrip --clipboard --topic time
+./wxtrip --clipboard \
+  --topic time
 ```
 
 **住所やホテルの入口**
 
 ```sh
-./wxtrip --clipboard --topic place
+./wxtrip --clipboard \
+  --topic place
 ```
 
 **送迎・運転手・車のナンバー**
 
 ```sh
-./wxtrip --clipboard --topic ride
+./wxtrip --clipboard \
+  --topic ride
 ```
 
 **表示名が「小雨」で各日9時以降**
 
 ```sh
-./wxtrip --clipboard --exact-sender 小雨 --since 09:00
+./wxtrip --clipboard \
+  --exact-sender 小雨 \
+  --since 09:00
 ```
 
 ## ファイルから検索する
@@ -67,7 +74,9 @@ python3 wxtrip --demo --topic change -n 1
 送信者・日時・本文を改行で区切ったUTF-8のテキストを使います。本文は複数行でも構いません。
 
 ```sh
-python3 wxtrip --stdin -q 东门 --json < demo.txt
+python3 wxtrip --stdin \
+  -q 东门 --json \
+  < demo.txt
 ```
 
 全角・半角や英字の大文字・小文字をそろえて照合します。例えば `-q A10` で「Ａ１０」も見つかります。

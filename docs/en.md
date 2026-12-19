@@ -4,9 +4,9 @@
 
 **Remember the message but forget who sent it?** Search past WeChat chats on your Mac. See the conversation, sender, time and original message together in your terminal. This is an unofficial, open-source CLI.
 
-[![Watch the short film about finding a last-minute entrance change](spot/preview.jpg)](spot/wechat-cli.mp4?raw=true)
+[![Watch the short film about finding a last-minute entrance change](spot/preview.gif)](spot/wechat-cli.mp4?raw=true)
 
-[▶ Watch the 31-second film](spot/wechat-cli.mp4?raw=true) · [English subtitles](spot/wechat-cli.en.srt?raw=true) · [20-second filter demo](wechat-cli.mp4?raw=true)
+[Download the 31-second film (MP4)](spot/wechat-cli.mp4?raw=true) · [Still preview](spot/preview.jpg) · [English subtitles](spot/wechat-cli.en.srt?raw=true) · [20-second filter demo](wechat-cli.mp4?raw=true)
 
 The film has Japanese narration and English and Simplified Chinese subtitles. It uses AI-generated footage, fictional chats and a visual recreation of the CLI output.
 

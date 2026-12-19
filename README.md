@@ -4,9 +4,9 @@
 
 **WeChatで見たけど、誰からだっけ？** 覚えている言葉からMac版WeChatの過去のチャットを横断検索。会話名・送信者・日時・本文をターミナルで一覧にできる非公式CLIです。
 
-[![会場の入口が変更された連絡を探す31秒のCMを再生](docs/spot/preview.jpg)](docs/spot/wechat-cli.mp4?raw=true)
+[![会場の入口が変更された連絡を探す31秒のCMを再生](docs/spot/preview.gif)](docs/spot/wechat-cli.mp4?raw=true)
 
-[▶ 31秒のCMを見る](docs/spot/wechat-cli.mp4?raw=true) · [20秒の操作デモ](docs/wechat-cli.mp4?raw=true) · [使い方](docs/guide.md)
+[31秒のCMをダウンロード（MP4）](docs/spot/wechat-cli.mp4?raw=true) · [静止画](docs/spot/preview.jpg) · [20秒の操作デモ](docs/wechat-cli.mp4?raw=true) · [使い方](docs/guide.md)
 
 日本語ナレーションに英語・簡体字中国語の字幕を付けました。実写風の映像はAI生成です。会話は架空の例で、検索結果は動画用に読みやすく再構成しています。
 

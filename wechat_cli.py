@@ -1,4 +1,4 @@
-"""Local, read-only WeChat message search."""
+"""WeChat message search and opt-in Mac messaging."""
 
 import argparse
 import getpass
@@ -106,12 +106,16 @@ def parse_before(value):
     return when
 
 
-def arguments():
+def arguments(messaging=True):
+    examples = "例  %(prog)s --demo --summary   /   %(prog)s --topics"
+    if messaging:
+        examples += "\n送信・引用返信（毎回本人確認） %(prog)s send --help  /  %(prog)s reply --help"
     p = argparse.ArgumentParser(
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         description="WeChatのメッセージを手元で検索。全体検索はMac版WeChatの検索欄を使います。",
         allow_abbrev=False,
         add_help=False,
-        epilog="例  %(prog)s --demo --summary   /   %(prog)s --topics",
+        epilog=examples,
     )
     p.add_argument("-h", "--help", action="help", help="このヘルプを表示")
     src = p.add_argument_group("入力を1つ選択").add_mutually_exclusive_group(required=True)
@@ -531,7 +535,12 @@ def ordered(rows, args):
 
 
 def main(demo_file="messages.txt"):
-    parser, args = arguments()
+    messaging = demo_file == "messages.txt"
+    if messaging and len(sys.argv) > 1 and sys.argv[1] in ("send", "reply"):
+        from compose import compose
+
+        return compose(sys.argv[1:])
+    parser, args = arguments(messaging)
     if args.topics:
         if args.json:
             print(json.dumps(TOPICS, ensure_ascii=False))

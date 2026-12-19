@@ -1,12 +1,18 @@
 # wechat-cli
 
-[日本語](../README.md) · [简体中文](zh-CN.md) · [20-second demo](wechat-cli.mp4?raw=true)
+[日本語](../README.md) · **English** · [简体中文](zh-CN.md)
 
-Find work requests, meeting links, bills, deliveries and dinner plans in selected WeChat messages. Search any text with `-q` or use 14 keyword filters in Japanese, Chinese and English. Local transcripts are processed on your computer.
+**Remember the message but forget who sent it?** Search past WeChat chats on your Mac. See the conversation, sender, time and original message together in your terminal. This is an unofficial, open-source CLI.
 
-## Try the fictional chat
+[![Watch the short film about finding a last-minute entrance change](spot/preview.gif)](spot/wechat-cli.mp4?raw=true)
 
-Use Python 3.9+ and Git. The demo needs no WeChat account or third-party packages.
+[Download the 31-second film (MP4)](spot/wechat-cli.mp4?raw=true) · [Still preview](spot/preview.jpg) · [English subtitles](spot/wechat-cli.en.srt?raw=true) · [20-second filter demo](wechat-cli.mp4?raw=true)
+
+The film has Japanese narration and English and Simplified Chinese subtitles. It uses AI-generated footage, fictional chats and a visual recreation of the CLI output.
+
+## Try it without a WeChat account
+
+With Git and Python 3.9 or later, run these commands in your terminal. The demo uses only the [included sample](../messages.txt). No third-party Python packages are needed.
 
 ```sh
 git clone https://github.com/chaenmasahiro0425/wechat-cli.git
@@ -14,51 +20,81 @@ cd wechat-cli
 python3 wechat-cli --demo --topic meeting --topic link
 ```
 
+The two filters find a meeting message that contains a link.
+
 ```text
 2026-04-08 08:20:00 Kai
 周五的会议改到下午三点。
 https://example.org/meet
 ```
 
-The message moves Friday’s meeting to 3 pm. All matching lines, including the meeting link, appear together. Translations are for illustration only.
+Friday’s meeting moved to 3 pm. The CLI preserves the original language. It does not translate the message.
 
-## Search your own messages
+## Search across chats on a Mac
 
-On a Mac, paste the command into your terminal first. Copy the relevant messages from WeChat, then press Enter in the terminal. For files, follow the [UTF-8 sample](../messages.txt) with a sender line, a timestamp line and one or more lines of text. With plain text, add `--lines` to search one nonblank line at a time.
+The experimental `--messages` mode requires macOS 14 or later, a compatible Swift compiler and macOS SDK, and a signed-in WeChat desktop app. The Simplified Chinese interface is the primary target. Other layouts and date formats may fail.
+
+1. In System Settings → Privacy & Security, allow Accessibility and Screen Recording for the terminal app you use. Only message retrieval needs Screen Recording.
+2. Open the WeChat chat list or the dedicated chat history search window. Clear the search field and any sender or date filters.
+3. Run the following commands from the cloned directory. Enter one search term at the prompt. Leave the window and mouse alone until the search finishes.
 
 ```sh
-./wechat-cli --clipboard --summary
-./wechat-cli --clipboard --lines -q lunch
-./wechat-cli --stdin --topic delivery --json < messages.txt
-./wechat-cli --demo --exact-sender Kai --since '2026-04-08 10:00'
+make
+./wechat-cli --all-chats --messages --ask
 ```
 
-| Option | Meaning |
+The CLI opens **View All** when available and scrolls through both the conversations and their matching messages in the history window. It does not open regular chat threads. If View All is missing, use a broader search to open the dedicated history window, clear the field and run the command again.
+
+For example, the film uses `入口` (entrance). Two fictional results show that the entrance changed from south to east.
+
+```text
+【展示会チーム】
+2026-04-08 08:15 Kai
+会場の入口は南口です。
+
+【会場スタッフ】
+2026-04-08 09:40 Lin
+入口が東口に変わりました。
+```
+
+| Add to the command | What you get |
 | --- | --- |
-| `--topics` | List available filters |
-| `--topic` | Work and messages — request, question, meeting, deadline, file, link, contact |
-| `--topic` | Everyday life — money, delivery, social, time, place, ride, change |
-| `--topic other` | Find messages that match no category |
-| `-q` / `-s` | Match a substring in the body / sender. Repeat `-q` and `--topic` to require every condition |
-| `--exact-sender` | Match the full name after Unicode normalization and case folding |
-| `--no-quotes` | Ignore quoted tails starting on a new line with “引用 ” or “> ” when matching. Output preserves the full message |
-| `--since` | Filter by sent time from HH:MM each day or from a specific date and time |
-| `-n` | Keep the last N matches in input order |
-| `--summary` | Print counts only. Messages may match multiple topics |
-| `--json` | Output JSON with `historyComplete: false` |
+| `-n 10` | The latest ten matches, shown oldest first |
+| `--literal` | Only results with the search term in the body, ignoring case and width differences |
+| `--chat NAME` | Conversation names containing the text |
+| `-s NAME` or `--exact-sender NAME` | A partial or full sender name match |
+| `--since 2026-04-01 --before 2026-05-01` | Messages sent in April, in local time |
+| `--summary` | Counts by topic, with names and messages omitted |
+| `--json` | Machine-readable results, including `partial` and `skipped` |
 
-## Find older messages across chats
+The filters above apply after retrieval. For the search interface only, use `./wechat-cli --all-chats --ask`. Add `--expand` to open View All. Without `--messages`, exit code 0 only confirms the query was entered. `--summary --json` gives a visible candidate count or `null` when unavailable. Plain `--json` can expose private labels.
 
-To list matching messages in the terminal, use `./wechat-cli --all-chats --messages --ask` after setup. This experimental mode needs macOS 14+, Screen Recording and Accessibility. Leave WeChat in front while the CLI scrolls the dedicated history results. If View All is missing, start from an empty dedicated history search window. The Simplified Chinese UI is the primary target.
+## Search files or copied messages
 
-The CLI reads chat names and bodies via Accessibility. It uses on-device OCR on message headers for sender names and timestamp checks. Names may be misread. Images are never saved. Use `--literal` for a normalized substring match, `--summary` for counts or `--json` for `chat`, `sender`, `time` and `text`. Exit 3 indicates partial retrieval. Exit 1 means no matches, 2 means an error and 0 means matches. Results cover searchable history on this Mac only.
+Use a dedicated folder outside any Git repository. Supply one UTF-8 text file per chat in the [sample format](../messages.txt), or use JSON arrays or JSONL records like this one.
 
-To open the search UI only, run `make`, allow Accessibility for your terminal and open the WeChat chat list. Run `./wechat-cli --all-chats --ask` to enter a query privately in the terminal. The query appears in WeChat. Add `--expand` to click View All when available. Leave the mouse still while searching. The [Mac integration](mac.md) is experimental. Results depend on the history available to the Mac app. WeChat may retain queries.
+```json
+{"chat":"Book club","sender":"Mina","time":"2026-04-08 09:10","text":"Lunch at noon?"}
+```
 
-`--summary --json` reports the visible candidate row count or `null` if unclear. `--json` alone may include private labels. Exit 0 confirms that the query was entered. This does not confirm a match or complete history.
+Each JSON record needs `sender`, `time` and `text`. If `chat` is omitted, the relative file path without the extension supplies the conversation name. Keep seconds if available.
 
-For local history use `./wechat-cli --history ~/WeChatHistory --ask -n 10`. Keep transcripts outside Git. Use one [UTF-8 text](../messages.txt) per chat or [JSON/JSONL](guide.md) with `time`, `sender`, `text` and optional `chat`. Filter by `--chat`, `--since` (inclusive) and `--before` (exclusive). The last N matches span all files in chronological order. Exit codes for file search are 0 for matches, 1 for no matches and 2 for errors.
+```sh
+./wechat-cli --history ~/WeChatHistory --ask -n 10
+./wechat-cli --stdin --topic delivery --json < messages.txt
+./wechat-cli --demo --exact-sender Kai --since '2026-04-08 10:00'
+./wechat-cli --topics
+```
 
-The CLI does not upload chats to GitHub, create a message index, send chat messages or decrypt backups. Treat terminal output as private.
+On macOS, copy messages including sender and timestamp and run `./wechat-cli --clipboard --summary`. For plain text, `./wechat-cli --clipboard --lines -q lunch` searches one nonblank line at a time. To read just the currently selected chat, use `./wechat-cli --visible 'Book club'`. This mode only returns visible text and needs Accessibility.
 
-The previous `wxtrip` command still works. This unofficial tool is independent of WeChat and Tencent. [MIT](../LICENSE)
+Repeat `-q` or `--topic` on local input to require every condition. Use `--no-quotes` to ignore quoted tails when matching. Original messages remain intact. The 14 categories include `request`, `question`, `meeting`, `deadline`, `file`, `link`, `money`, `delivery`, `contact`, `social`, `time`, `place`, `ride` and `change`. A message may match multiple categories. `other` covers unmatched messages.
+
+## Limits and privacy
+
+- Search covers only history available on this Mac. Deleted or unsynced messages, audio and the contents of attachments are outside its scope.
+- Conversation names and message text come from Accessibility. The CLI captures the history window in memory and uses on-device OCR on each header for sender names and time checks. Names can be misread. Images are not saved. Times are shown to the minute.
+- In message mode, exit codes are 0 for matches, 1 for none, 2 for an error and 3 for partial retrieval. A missing page, unverified row or the roughly three-minute scan limit can trigger 3. `skipped` counts known missing rows only. `historyComplete` is always `false`.
+- `--ask` hides input in the terminal. The query still appears in WeChat, which may keep search history. The CLI never uploads conversations, creates a search index, decrypts backups or sends messages. Keep output and screenshots private. Use only fictional examples in issues.
+
+Run `make test` for tests. The original `wxtrip` command is still available. This project is independent of WeChat and Tencent. [MIT license](../LICENSE)

@@ -1,0 +1,31 @@
+1
+00:00:00,220 --> 00:00:03,080
+Which entrance are we using now?
+
+2
+00:00:03,380 --> 00:00:06,200
+I saw it on WeChat. Who sent it?
+
+3
+00:00:06,620 --> 00:00:09,840
+All I remember is one word: entrance.
+
+4
+00:00:10,150 --> 00:00:14,430
+Search across past chats with wechat-cli.
+
+5
+00:00:14,630 --> 00:00:18,950
+See who sent what, and when.
+
+6
+00:00:19,390 --> 00:00:21,670
+Found it. East entrance.
+
+7
+00:00:23,200 --> 00:00:25,940
+Find the message you remember.
+
+8
+00:00:27,180 --> 00:00:29,660
+wechat-cli

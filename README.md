@@ -1,10 +1,16 @@
 # wechat-cli
 
-**誰との会話だったか忘れても、キーワードから探せます。** Mac版WeChatの全チャットを横断検索。保存した履歴やコピーした会話は日本語・中国語・英語のキーワードや14種類の分類で絞れます。非公式のCLIです。
+**日本語** · [English](docs/en.md) · [简体中文](docs/zh-CN.md)
 
-[English](docs/en.md) · [简体中文](docs/zh-CN.md) · [動画（20秒）](docs/wechat-cli.mp4?raw=true) · [使い方](docs/guide.md)
+**WeChatで見たけど、誰からだっけ？** 覚えている言葉からMac版WeChatの過去のチャットを横断検索。会話名・送信者・日時・本文をターミナルで一覧にできる非公式CLIです。
 
-[![企画書の締切、荷物の受取場所、ランチの約束を架空の会話から探す20秒のデモ](docs/wechat-cli.gif)](docs/wechat-cli.mp4?raw=true)
+[![会場の入口が変更された連絡を探す31秒のCMを再生](docs/spot/preview.gif)](docs/spot/wechat-cli.mp4?raw=true)
+
+[31秒のCMをダウンロード（MP4）](docs/spot/wechat-cli.mp4?raw=true) · [静止画](docs/spot/preview.jpg) · [20秒の操作デモ](docs/wechat-cli.mp4?raw=true) · [使い方](docs/guide.md)
+
+日本語ナレーションに英語・簡体字中国語の字幕を付けました。実写風の映像はAI生成です。会話は架空の例で、検索結果は動画用に読みやすく再構成しています。
+
+字幕ファイル　[日本語](docs/spot/wechat-cli.ja.srt?raw=true) · [English](docs/spot/wechat-cli.en.srt?raw=true) · [简体中文](docs/spot/wechat-cli.zh-Hans.srt?raw=true)
 
 ## まずはデモで試す
 
@@ -37,16 +43,16 @@ make
 
 WeChatの履歴検索でチャットごとの詳細を読み、**会話名・日時・送信者・本文**を日時順に表示します。通常のトークは開きません。検索が終わるまでマウスやウィンドウを操作しないでください。
 
-次は架空の表示例です。
+CMと同じ架空の例です。「入口」で検索すると別々のチャットに届いた変更前後の連絡を見比べられます。
 
 ```text
-【春の読書会】
-2026-04-08 09:10 Mina
-来月の課題図書は金曜までに決めましょう。
+【展示会チーム】
+2026-04-08 08:15 Kai
+会場の入口は南口です。
 
-【図書室】
-2026-04-08 12:45 Kai
-予約した本が届きました。
+【会場スタッフ】
+2026-04-08 09:40 Lin
+入口が東口に変わりました。
 ```
 
 | 目的 | 追加するオプション |
@@ -75,6 +81,8 @@ WeChatの履歴検索でチャットごとの詳細を読み、**会話名・日
 [履歴ファイルの形式と期間の絞り込み](docs/guide.md)
 
 ## コピーや保存済みの会話で何を探せる？
+
+[![企画書の締切、荷物の受取場所、ランチの約束を架空の会話から探す20秒のデモ](docs/wechat-cli.gif)](docs/wechat-cli.mp4?raw=true)
 
 | 探したい連絡 | 分類名 |
 | --- | --- |

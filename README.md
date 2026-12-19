@@ -4,6 +4,8 @@
 
 **WeChatで見たけど、誰からだっけ？** 覚えている言葉からMac版WeChatの過去のチャットを横断検索。会話名・送信者・日時・本文をターミナルで一覧にできる非公式CLIです。
 
+Mac版では選択中の会話に[テキスト送信・引用返信](docs/messaging.md)もできます（実験機能）。CodexやClaude Codeから依頼しても、送信前に毎回Macで内容確認と本人認証が必要です。
+
 [![会場の入口が変更された連絡を探す31秒のCMを再生](docs/spot/preview.gif)](docs/spot/wechat-cli.mp4?raw=true)
 
 [31秒のCMをダウンロード（MP4）](docs/spot/wechat-cli.mp4?raw=true) · [静止画](docs/spot/preview.jpg) · [20秒の操作デモ](docs/wechat-cli.mp4?raw=true) · [使い方](docs/guide.md)

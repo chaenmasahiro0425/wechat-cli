@@ -90,11 +90,24 @@ On macOS, copy messages including sender and timestamp and run `./wechat-cli --c
 
 Repeat `-q` or `--topic` on local input to require every condition. Use `--no-quotes` to ignore quoted tails when matching. Original messages remain intact. The 14 categories include `request`, `question`, `meeting`, `deadline`, `file`, `link`, `money`, `delivery`, `contact`, `social`, `time`, `place`, `ride` and `change`. A message may match multiple categories. `other` covers unmatched messages.
 
+## Send or reply on Mac (experimental)
+
+Run `make` and grant Accessibility access to your terminal. Open the intended conversation in WeChat yourself and leave the composer empty. The chat must also appear once in the sidebar. These examples only validate fictional input.
+
+```sh
+printf '%s' '{"chat":"Book club","text":"At six."}' | ./wechat-cli send --dry-run
+printf '%s' '{"chat":"Book club","quote":"What time?","text":"At six."}' | ./wechat-cli reply --dry-run
+```
+
+Use `--check` to verify the current screen without typing or clicking. For a real request, run `./wechat-cli send` or `./wechat-cli reply` and supply one JSON object via stdin. A shell-enabled agent such as Codex or Claude Code can do this too. Review the recipient and message on your Mac and authenticate for each message. Cancel is the default. The CLI never changes chats. Check the account and recipient yourself, as display names can overlap.
+
+Replies require one visible, exact match. Native replies stop if the quote cannot be verified. Only `reply --text-quote` includes the original as plain text. UI support varies by WeChat version. An interrupted operation may leave a draft. `observed` means a matching bubble appeared locally. It does not confirm delivery. Never retry an uncertain result automatically. Keep private content out of command history, agent logs and Git. [Details in Japanese](messaging.md)
+
 ## Limits and privacy
 
 - Search covers only history available on this Mac. Deleted or unsynced messages, audio and the contents of attachments are outside its scope.
 - Conversation names and message text come from Accessibility. The CLI captures the history window in memory and uses on-device OCR on each header for sender names and time checks. Names can be misread. Images are not saved. Times are shown to the minute.
 - In message mode, exit codes are 0 for matches, 1 for none, 2 for an error and 3 for partial retrieval. A missing page, unverified row or the roughly three-minute scan limit can trigger 3. `skipped` counts known missing rows only. `historyComplete` is always `false`.
-- `--ask` hides input in the terminal. The query still appears in WeChat, which may keep search history. The CLI never uploads conversations, creates a search index, decrypts backups or sends messages. Keep output and screenshots private. Use only fictional examples in issues.
+- `--ask` hides input in the terminal. The query still appears in WeChat, which may keep search history. Search commands never upload conversations, create a search index, decrypt backups or send messages. Keep output and screenshots private. Use only fictional examples in issues.
 
 Run `make test` for tests. The original `wxtrip` command is still available. This project is independent of WeChat and Tencent. [MIT license](../LICENSE)

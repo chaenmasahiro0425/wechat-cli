@@ -1,31 +1,47 @@
 1
-00:00:00,220 --> 00:00:03,080
+00:00:00,120 --> 00:00:02,900
 Which entrance are we using now?
 
 2
-00:00:03,380 --> 00:00:06,200
+00:00:03,020 --> 00:00:05,730
 I saw it on WeChat. Who sent it?
 
 3
-00:00:06,620 --> 00:00:09,840
-All I remember is one word: entrance.
+00:00:05,880 --> 00:00:08,420
+Use Codex or Claude Code.
 
 4
-00:00:10,150 --> 00:00:14,430
-Search across past chats with wechat-cli.
+00:00:08,480 --> 00:00:10,760
+“Search WeChat for the word ‘entrance.’”
 
 5
-00:00:14,630 --> 00:00:18,950
-See who sent what, and when.
+00:00:10,950 --> 00:00:13,730
+See messages from different chats in time order.
 
 6
-00:00:19,390 --> 00:00:21,670
-Found it. East entrance.
+00:00:13,860 --> 00:00:15,870
+Found it. The east entrance.
 
 7
-00:00:23,200 --> 00:00:25,940
-Find the message you remember.
+00:00:16,080 --> 00:00:19,800
+“Tell the team to meet at the east entrance.”
 
 8
-00:00:27,180 --> 00:00:29,660
+00:00:19,980 --> 00:00:23,470
+“Reply with ‘I’m heading to the east entrance.’”
+
+9
+00:00:23,520 --> 00:00:26,690
+Check the recipient and text before sending.
+
+10
+00:00:26,840 --> 00:00:30,750
+Authenticate on your Mac for every send or reply.
+
+11
+00:00:30,920 --> 00:00:34,830
+AI finds it. You decide whether to send.
+
+12
+00:00:35,120 --> 00:00:37,510
 wechat-cli

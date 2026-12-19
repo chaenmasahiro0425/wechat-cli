@@ -6,11 +6,13 @@
 
 Mac版では選択中の会話に[テキスト送信・引用返信](docs/messaging.md)もできます（実験機能）。CodexやClaude Codeから依頼しても、送信前に毎回Macで内容確認と本人認証が必要です。
 
-[![会場の入口が変更された連絡を探す31秒のCMを再生](docs/spot/preview.gif)](docs/spot/wechat-cli.mp4?raw=true)
+[![WeChatでの横断検索から送信・引用返信前の本人確認までを紹介する39秒のCM](docs/spot/preview.gif)](docs/spot/wechat-cli.mp4?raw=true)
 
-[31秒のCMをダウンロード（MP4）](docs/spot/wechat-cli.mp4?raw=true) · [静止画](docs/spot/preview.jpg) · [20秒の操作デモ](docs/wechat-cli.mp4?raw=true) · [使い方](docs/guide.md)
+[39秒のCMをダウンロード（MP4）](docs/spot/wechat-cli.mp4?raw=true) · [静止画](docs/spot/preview.jpg) · [20秒の操作デモ](docs/wechat-cli.mp4?raw=true) · [使い方](docs/guide.md)
 
-日本語ナレーションに英語・簡体字中国語の字幕を付けました。実写風の映像はAI生成です。会話は架空の例で、検索結果は動画用に読みやすく再構成しています。
+CodexやClaude Codeから会場の入口変更を探し、送信・引用返信の前にMacで宛先と本文を確認する流れを紹介します。デモは本人認証を待つところまでです。
+
+日本語ナレーションに英語・簡体字中国語の字幕を付けました。実写風の映像はAI生成です。会話は架空の例で、操作画面は動画用に再現しています。
 
 字幕ファイル　[日本語](docs/spot/wechat-cli.ja.srt?raw=true) · [English](docs/spot/wechat-cli.en.srt?raw=true) · [简体中文](docs/spot/wechat-cli.zh-Hans.srt?raw=true)
 

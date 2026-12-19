@@ -4,11 +4,13 @@
 
 **记得消息内容，却想不起是谁发的？** 在 Mac 上输入一个关键词，就能跨会话搜索微信聊天记录，在终端按时间查看会话名称、发送人、发送时间和消息原文。这是一款非官方的开源命令行工具。
 
-[![观看短片，看看如何找到临时更改会场入口的通知](spot/preview.gif)](spot/wechat-cli.mp4?raw=true)
+[![观看 39 秒短片，了解微信跨会话搜索和发送、引用回复前的身份验证](spot/preview.gif)](spot/wechat-cli.mp4?raw=true)
 
-[下载 31 秒短片（MP4）](spot/wechat-cli.mp4?raw=true) · [静态预览](spot/preview.jpg) · [下载简体中文字幕](spot/wechat-cli.zh-Hans.srt?raw=true) · [20 秒筛选演示](wechat-cli.mp4?raw=true)
+[下载 39 秒短片（MP4）](spot/wechat-cli.mp4?raw=true) · [静态预览](spot/preview.jpg) · [下载简体中文字幕](spot/wechat-cli.zh-Hans.srt?raw=true) · [20 秒筛选演示](wechat-cli.mp4?raw=true)
 
-短片配有日语旁白、英文和简体中文字幕。实拍风格的画面由 AI 生成，对话为虚构示例，搜索结果经过排版以便阅读。
+短片演示了如何通过 Codex 和 Claude Code 在微信里查找会场入口变更通知，以及在发送消息或引用回复前，如何在 Mac 上核对收件人和正文。演示到等待身份验证这一步为止。
+
+短片配有日语旁白、英文和简体中文字幕。实拍风格的画面由 AI 生成，对话为虚构示例，操作界面为模拟画面。
 
 ## 先试一下，无需登录微信
 

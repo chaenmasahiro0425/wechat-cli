@@ -130,7 +130,7 @@ final class WeChat: ChatUI {
     }
     let (window, ui) = try mainWindow()
     let list = try one(ui.filter { id($0) == "session_list" })
-    let target = try row(request.chat, in: list)
+    _ = try row(request.chat, in: list)
     if ui.contains(where: {
       id($0) == "current_chat_name_label" && exact(text($0, "AXValue"), request.chat)
     }) {
@@ -138,17 +138,40 @@ final class WeChat: ChatUI {
     }
     do { try activate() } catch { throw Stop.notOpened }
     usleep(700000)  // Allow a full-screen Space transition to finish.
-    let box = rect(target).intersection(rect(list))
+    // Inertial scrolling can move another chat under the pointer. Require the
+    // same row at the same place in three consecutive reads before clicking.
+    var target = try row(request.chat, in: list)
+    var place = rect(target)
+    var still = 0
+    for _ in 0..<12 where still < 2 {
+      usleep(300000)
+      let next = try row(request.chat, in: list)
+      still = next == target && rect(next) == place ? still + 1 : 0
+      target = next
+      place = rect(next)
+    }
+    guard still == 2 else { throw Stop.notOpened }
+    let box = place.intersection(rect(list))
     let point = CGPoint(x: box.midX, y: box.midY)
     guard !box.isNull, box.height > 8, related(root, "AXMainWindow") == window,
-      try row(request.chat, in: list) == target, var hitElement = hit(point)
+      try row(request.chat, in: list) == target, app.isActive,
+      let move = CGEvent(
+        mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point,
+        mouseButton: .left)
     else { throw Stop.notOpened }
+    // The chat list follows the real pointer and ignores events posted to the process.
+    move.flags = []
+    move.post(tap: .cghidEventTap)
+    usleep(150000)
+    guard var hitElement = hit(point) else { throw Stop.notOpened }
     // The hit may be a label inside the row, but must belong to that exact row.
     for _ in 0..<6 where hitElement != target {
       guard let parent = related(hitElement, "AXParent") else { break }
       hitElement = parent
     }
-    guard hitElement == target, mayAct,
+    // List elements can be reused, so check the name as well as the element.
+    guard hitElement == target, exact(id(hitElement), "session_item_" + request.chat),
+      rect(target) == place, app.isActive, mayAct,
       let down = CGEvent(
         mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point,
         mouseButton: .left),
@@ -159,7 +182,7 @@ final class WeChat: ChatUI {
     for event in [down, up] {
       event.flags = []
       event.setIntegerValueField(.mouseEventClickState, value: 1)
-      event.postToPid(app.processIdentifier)
+      event.post(tap: .cghidEventTap)
     }
     for _ in 0..<50 {
       usleep(100000)

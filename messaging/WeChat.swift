@@ -80,7 +80,8 @@ final class WeChat: ChatUI {
   init() throws {
     let apps = NSRunningApplication.runningApplications(
       withBundleIdentifier: "com.tencent.xinWeChat")
-    guard AXIsProcessTrusted(), apps.count == 1, let app = apps.first else { throw Stop.screen }
+    guard AXIsProcessTrusted() else { throw Stop.permission }
+    guard apps.count == 1, let app = apps.first else { throw Stop.notRunning }
     self.app = app
     root = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(root, 1)
@@ -92,30 +93,97 @@ final class WeChat: ChatUI {
     }.count
   }
 
-  // Select only the already open conversation. Never search for, open or switch chats.
-  private func capture(_ request: Message, quoted: Bool, filled: Bool) throws -> Session {
+  private func mainWindow() throws -> (Element, [Element]) {
     guard !app.isTerminated, let window = related(root, "AXMainWindow"),
       role(window) == "AXWindow", attr(window, "AXMinimized") as? Bool != true
-    else { throw Stop.screen }
+    else { throw Stop.window }
     let ui = nodes(window)
     guard
       !ui.contains(where: {
         ["AXSheet", "AXMenu"].contains(role($0)) || ["sns_list", "search_list"].contains(id($0))
           || attr($0, "AXModal") as? Bool == true
       })
-    else { throw Stop.screen }
+    else { throw Stop.dialog }
+    return (window, ui)
+  }
+
+  private func row(_ chat: String, in list: Element) throws -> Element {
+    let rows = children(list).filter { exact(id($0), "session_item_" + chat) }
+    guard rows.count < 2 else { throw Stop.duplicate }
+    guard let row = rows.first, rect(list).intersects(rect(row)) else { throw Stop.notListed }
+    return row
+  }
+
+  // Names only. Message previews in the list are never returned.
+  func listed() throws -> [String] {
+    let list = try one(try mainWindow().1.filter { id($0) == "session_list" })
+    let prefix = "session_item_"
+    return children(list).filter { id($0).hasPrefix(prefix) && rect(list).intersects(rect($0)) }
+      .map { String(id($0).dropFirst(prefix.count)) }
+  }
+
+  // Select one uniquely named, already visible row. Never searches, types or sends.
+  func open(_ request: Message) throws -> String {
+    func current() throws -> Bool {
+      let label = try one(try mainWindow().1.filter { id($0) == "current_chat_name_label" })
+      return exact(text(label, "AXValue"), request.chat)
+    }
+    let (window, ui) = try mainWindow()
+    let list = try one(ui.filter { id($0) == "session_list" })
+    let target = try row(request.chat, in: list)
+    if ui.contains(where: {
+      id($0) == "current_chat_name_label" && exact(text($0, "AXValue"), request.chat)
+    }) {
+      return "already-open"
+    }
+    do { try activate() } catch { throw Stop.notOpened }
+    usleep(700000)  // Allow a full-screen Space transition to finish.
+    let box = rect(target).intersection(rect(list))
+    let point = CGPoint(x: box.midX, y: box.midY)
+    guard !box.isNull, box.height > 8, related(root, "AXMainWindow") == window,
+      try row(request.chat, in: list) == target, var hitElement = hit(point)
+    else { throw Stop.notOpened }
+    // The hit may be a label inside the row, but must belong to that exact row.
+    for _ in 0..<6 where hitElement != target {
+      guard let parent = related(hitElement, "AXParent") else { break }
+      hitElement = parent
+    }
+    guard hitElement == target, mayAct,
+      let down = CGEvent(
+        mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point,
+        mouseButton: .left),
+      let up = CGEvent(
+        mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point,
+        mouseButton: .left)
+    else { throw Stop.notOpened }
+    for event in [down, up] {
+      event.flags = []
+      event.setIntegerValueField(.mouseEventClickState, value: 1)
+      event.postToPid(app.processIdentifier)
+    }
+    for _ in 0..<50 {
+      usleep(100000)
+      if (try? current()) == true { return "opened" }
+    }
+    throw Stop.notOpened
+  }
+
+  // Select only the already open conversation. Never search for, open or switch chats.
+  private func capture(_ request: Message, quoted: Bool, filled: Bool) throws -> Session {
+    let (window, ui) = try mainWindow()
     func unique(_ key: String) throws -> Element { try one(ui.filter { id($0) == key }) }
     let label = try unique("current_chat_name_label")
     let list = try unique("session_list")
     let messages = try unique("chat_message_list")
     let editor = try unique("chat_input_field")
-    guard exact(text(label, "AXValue"), request.chat), role(editor) == "AXTextArea",
+    guard exact(text(label, "AXValue"), request.chat) else { throw Stop.otherChat }
+    guard role(editor) == "AXTextArea",
       enabled(editor), let panel = related(editor, "AXParent")
     else { throw Stop.screen }
-    let row = try one(children(list).filter { id($0) == "session_item_" + request.chat })
+    let row = try row(request.chat, in: list)
     let preview = text(row, "AXTitle")
     let marker = preview.precomposedStringWithCompatibilityMapping.lowercased()
-    guard !preview.isEmpty, rect(list).intersects(rect(row)) else { throw Stop.screen }
+    guard !preview.isEmpty else { throw Stop.screen }
     if !filled
       && ["[草稿]", "[draft]", "[下書き]", "【草稿】", "【下書き】", "【draft】"]
         .contains(where: { marker.contains($0) })
@@ -278,9 +346,12 @@ final class WeChat: ChatUI {
   }
 
   func observed(_ request: Message, _ session: Session) -> Bool {
-    for _ in 0..<15 {
+    // Read only: losing focus after the click must not hide a delivered message.
+    for _ in 0..<40 {
       usleep(150000)
-      guard focused(session, request) else { return false }
+      guard !app.isTerminated, exact(text(session.label, "AXValue"), request.chat) else {
+        return false
+      }
       if let value = attr(session.editor, "AXValue") as? String, value.isEmpty,
         copies(session.messages, request.body) > session.existingCopies
       {

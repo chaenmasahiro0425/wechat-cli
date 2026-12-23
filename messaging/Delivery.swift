@@ -2,10 +2,19 @@ import Foundation
 
 enum Stop: Error {
   case invalid, screen, draft, changed, quote, cancelled, unknown
+  case permission, notRunning, window, dialog, otherChat, notListed, duplicate, notOpened
   var message: String {
     switch self {
     case .invalid: return "入力形式または起動方法を確認してください。"
     case .screen: return "チャット一覧・送信先・入力欄・権限を確認してください。同名の会話には送れません。"
+    case .permission: return "macOSのアクセシビリティ権限が必要です。"
+    case .notRunning: return "WeChatが起動していません。ログインしてから実行してください。"
+    case .window: return "WeChatのメイン画面を開いてください。"
+    case .dialog: return "WeChatの検索結果・メニュー・ダイアログを閉じてから実行してください。"
+    case .otherChat: return "別の会話が開いています。先に wechat-cli open で送信先を開いてください。"
+    case .notListed: return "左の会話一覧に表示されていません。一覧をスクロールして表示してください。"
+    case .duplicate: return "同名の会話が複数あるため特定できません。"
+    case .notOpened: return "会話が開いたか確認できません。WeChatの画面を確認してください（送信はしていません）。"
     case .draft: return "下書き・添付・引用などがない空の入力欄が必要です。"
     case .changed: return "承認期限または会話・画面・本文が変化しました。送信を中止しました。"
     case .quote: return "返信元または引用表示を一意に照合できません。送信を中止しました。"
@@ -16,7 +25,7 @@ enum Stop: Error {
 }
 
 enum Action: String {
-  case send, reply
+  case send, reply, open
   case textReply = "text-reply"
 }
 
@@ -31,7 +40,7 @@ struct Message {
       throw Stop.invalid
     }
     let fields = value.components(separatedBy: "\0")
-    guard fields.count == (action == .send ? 2 : 3) else { throw Stop.invalid }
+    guard fields.count == (action == .open ? 1 : action == .send ? 2 : 3) else { throw Stop.invalid }
     for (i, field) in fields.enumerated() {
       let trimmed = field.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !trimmed.isEmpty, i != 0 || field == trimmed,
@@ -47,11 +56,11 @@ struct Message {
     }
     self.action = action
     chat = fields[0]
-    quote = action == .send ? nil : fields[2]
+    quote = [.send, .open].contains(action) ? nil : fields[2]
     if action == .textReply {
       body = "> " + fields[2].replacingOccurrences(of: "\n", with: "\n> ") + "\n\n" + fields[1]
     } else {
-      body = fields[1]
+      body = action == .open ? "" : fields[1]
     }
   }
 }

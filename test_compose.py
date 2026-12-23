@@ -76,6 +76,20 @@ class ComposeTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["input"], "\0".join(item.values()).encode())
             self.assertNotIn("shell", run.call_args.kwargs)
 
+    def test_open_and_chats_never_reach_delivery(self):
+        result, run = self.invoke(["open"], {"chat": "読書会"})
+        self.assertEqual(result, 0)
+        self.assertEqual(run.call_args.args[0][1:], ["open", "open"])
+        self.assertEqual(run.call_args.kwargs["input"], "読書会".encode())
+        result, run = self.invoke(["chats"], b"")
+        self.assertEqual(result, 0)
+        self.assertEqual(run.call_args.args[0][1:], ["chats"])
+        for args, data in ((["open"], self.item), (["open"], {}), (["open", "--yes"], {"chat": "a"}),
+                           (["open", "--check"], {"chat": "a"}), (["chats", "--json"], b"")):
+            result, run = self.invoke(args, data)
+            self.assertEqual(result, 2)
+            run.assert_not_called()
+
     def test_never_retries(self):
         for code, err, expected in ((4, None, 4), (2, None, 2), (5, None, 5), (-9, None, 5),
                                     (0, subprocess.TimeoutExpired("helper", 1), 5),

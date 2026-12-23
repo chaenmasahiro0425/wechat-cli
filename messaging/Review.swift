@@ -10,7 +10,7 @@ struct MacReview: Review {
     let alert = NSAlert()
     alert.alertStyle = .warning
     switch request.action {
-    case .open: return false
+    case .open, .draft: return false
     case .send: alert.messageText = "WeChat でこの1件を送信しますか？"
     case .reply: alert.messageText = "WeChat でこのメッセージに引用返信しますか？"
     case .textReply: alert.messageText = "引用文を含むテキストを送信しますか？"

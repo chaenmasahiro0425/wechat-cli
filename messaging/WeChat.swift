@@ -363,6 +363,24 @@ final class WeChat: ChatUI {
     usleep(300000)
   }
 
+  func draft(_ request: Message, stage: String) throws -> String {
+    guard request.action == .draft else { throw Stop.invalid }
+    if stage == "verify" {
+      _ = try capture(request, quoted: false, filled: true)
+      return "verified"
+    }
+    let session = try inspect(request)
+    guard session.existingCopies == 0 else { throw Stop.duplicateBody }
+    if stage == "check" { return "checked" }
+    guard stage == "draft" else { throw Stop.invalid }
+    try activate()
+    try insert(request, session)
+    let after = try capture(request, quoted: false, filled: true)
+    guard after.editor == session.editor, after.window == session.window,
+      after.existingCopies == session.existingCopies else { throw Stop.changed }
+    return "drafted"
+  }
+
   func clickSend(_ request: Message, _ session: Session) throws {
     try verify(request, session, filled: true)
     try click(session.button, right: false, session, request)

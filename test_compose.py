@@ -32,6 +32,16 @@ class ComposeTests(unittest.TestCase):
             self.assertNotIn(secret, out.getvalue() + err.getvalue())
         return result, run
 
+    def test_draft_stages(self):
+        for flags, stage in [([], "draft"), (["--verify"], "verify"), (["--check"], "check")]:
+            result, run = self.invoke(["draft", *flags], self.item)
+            self.assertEqual(result, 0)
+            self.assertEqual(run.call_args.args[0][1:], ["draft", stage])
+        for flags in [["--send"], ["--verify", "--check"], ["--text-quote"]]:
+            result, run = self.invoke(["draft", *flags], self.item)
+            self.assertEqual(result, 2)
+            run.assert_not_called()
+
     def test_no_implicit_approval_flags_or_stdin(self):
         for option in ("--yes", "--force", "--confirm", "--approved", "-y", "--all-chats",
                        "--text-quote", "--json", "--check --dry-run", "--check --check"):

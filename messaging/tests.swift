@@ -69,6 +69,11 @@ private final class Fake: ChatUI, Review {
 @main
 struct Tests {
   static func main() throws {
+    let draft = try Message(.draft, Data("Book club\0OK".utf8))
+    precondition(draft.body == "OK" && draft.quote == nil)
+    let blocked = Fake()
+    blocked.run(draft, expect: .invalid)
+    precondition(blocked.events.isEmpty)
     let send = try Message(.send, Data("Book club\0OK".utf8))
     let source = Data("Book club\0OK\0Where?\nWhen?".utf8)
     let reply = try Message(.reply, source)

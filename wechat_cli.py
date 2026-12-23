@@ -536,7 +536,7 @@ def ordered(rows, args):
 
 def main(demo_file="messages.txt"):
     messaging = demo_file == "messages.txt"
-    if messaging and len(sys.argv) > 1 and sys.argv[1] in ("send", "reply"):
+    if messaging and len(sys.argv) > 1 and sys.argv[1] in ("send", "reply", "open", "chats"):
         from compose import compose
 
         return compose(sys.argv[1:])

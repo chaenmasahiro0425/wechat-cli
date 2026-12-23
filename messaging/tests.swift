@@ -75,6 +75,9 @@ struct Tests {
     let plain = try Message(.textReply, source)
     precondition(plain.body == "> Where?\n> When?\n\nOK")
     precondition(reply.body == "OK" && reply.quote == "Where?\nWhen?")
+    let open = try Message(.open, Data("Book club".utf8))
+    precondition(open.chat == "Book club" && open.body.isEmpty && open.quote == nil)
+    precondition((try? Message(.open, source)) == nil)
     for bad in ["", "a\0", "a\0b\0c", "a\0b\u{202E}", "a\nZ\0b", "a\0\u{0}"] {
       precondition((try? Message(.send, Data(bad.utf8))) == nil)
     }
@@ -108,7 +111,7 @@ struct Tests {
         cancelled.run(message, expect: .cancelled)
         precondition(cancelled.events.last == point && cancelled.draft.isEmpty)
       }
-      for reason in [Stop.screen, .draft, .quote] {
+      for reason in [Stop.screen, .draft, .quote, .otherChat, .notListed, .duplicate, .dialog] {
         let blocked = Fake()
         blocked.block = reason
         blocked.run(message, expect: reason)

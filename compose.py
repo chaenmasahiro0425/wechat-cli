@@ -35,7 +35,7 @@ def payload(mode, source):
     if len(data) > 16384:
         raise ValueError
     item = json.loads(data.decode("utf-8"), object_pairs_hook=unique_keys)
-    keys = {"open": ["chat"], "send": ["chat", "text"]}.get(mode, ["chat", "text", "quote"])
+    keys = {"open": ["chat"], "send": ["chat", "text"], "draft": ["chat", "text"]}.get(mode, ["chat", "text", "quote"])
     if not isinstance(item, dict) or set(item) != set(keys):
         raise ValueError
     for key, limit in zip(keys, (100, 500, 300)):
@@ -56,23 +56,33 @@ def payload(mode, source):
 def compose(args):
     mode, *opts = args
     if opts in (["-h"], ["--help"]):
-        print(HELP)
+        if mode == "draft":
+            print("""wechat-cli draft [--dry-run | --check | --verify]
+標準入力に {"chat":"読書会","text":"ありがとうございます！"} を渡します。
+選択中の会話の空欄にのみ入力し、全文を照合して未送信で終了します。
+--dry-run は形式確認、--check は空欄確認、--verify は既存本文との一致確認です。""")
+        else:
+            print(HELP)
         return 0
     allowed = set() if mode in ("chats", "open") else {"--check", "--dry-run"}
+    if mode == "draft":
+        allowed.add("--verify")
+        if len(opts) > 1:
+            return 2
     if mode == "reply":
         allowed.add("--text-quote")
     if (
-        mode not in ("send", "reply", "open", "chats")
+        mode not in ("send", "reply", "open", "chats", "draft")
         or len(opts) != len(set(opts))
         or set(opts) - allowed
         or {"--check", "--dry-run"} <= set(opts)
     ):
-        print("送信オプションが不正です。send --help を確認してください。", file=sys.stderr)
+        print("オプションが不正です。各コマンドの --help を確認してください。", file=sys.stderr)
         return 2
     try:
         data = b"" if mode == "chats" else payload(mode, sys.stdin.buffer)
     except (ValueError, OSError, RecursionError):
-        print("入力を確認してください。send --help でJSON形式を表示できます。", file=sys.stderr)
+        print("入力を確認してください。各コマンドの --help でJSON形式を表示できます。", file=sys.stderr)
         return 2
     if "--dry-run" in opts:
         print('{"status":"validated"}')
@@ -83,6 +93,8 @@ def compose(args):
         return 2
     action = "text-reply" if "--text-quote" in opts else mode
     stage = "open" if mode == "open" else "check" if "--check" in opts else "review"
+    if mode == "draft":
+        stage = opts[0][2:] if opts else "draft"
     command = [str(helper), "chats"] if mode == "chats" else [str(helper), action, stage]
     try:
         result = subprocess.run(command, input=data, timeout=155)

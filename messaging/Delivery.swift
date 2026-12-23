@@ -2,6 +2,7 @@ import Foundation
 
 enum Stop: Error {
   case invalid, screen, draft, changed, quote, cancelled, unknown
+  case duplicateBody
   case permission, notRunning, window, dialog, otherChat, notListed, duplicate, notOpened
   var message: String {
     switch self {
@@ -13,6 +14,7 @@ enum Stop: Error {
     case .dialog: return "WeChatの検索結果・メニュー・ダイアログを閉じてから実行してください。"
     case .otherChat: return "別の会話が開いています。先に wechat-cli open で送信先を開いてください。"
     case .notListed: return "左の会話一覧に表示されていません。一覧をスクロールして表示してください。"
+    case .duplicateBody: return "同じ本文が会話内にあるため下書きを作成しません。"
     case .duplicate: return "同名の会話が複数あるため特定できません。"
     case .notOpened: return "会話が開いたか確認できません。WeChatの画面を確認してください（送信はしていません）。"
     case .draft: return "下書き・添付・引用などがない空の入力欄が必要です。"
@@ -25,7 +27,7 @@ enum Stop: Error {
 }
 
 enum Action: String {
-  case send, reply, open
+  case send, reply, open, draft
   case textReply = "text-reply"
 }
 
@@ -40,7 +42,7 @@ struct Message {
       throw Stop.invalid
     }
     let fields = value.components(separatedBy: "\0")
-    guard fields.count == (action == .open ? 1 : action == .send ? 2 : 3) else { throw Stop.invalid }
+    guard fields.count == (action == .open ? 1 : [.send, .draft].contains(action) ? 2 : 3) else { throw Stop.invalid }
     for (i, field) in fields.enumerated() {
       let trimmed = field.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !trimmed.isEmpty, i != 0 || field == trimmed,
@@ -56,7 +58,7 @@ struct Message {
     }
     self.action = action
     chat = fields[0]
-    quote = [.send, .open].contains(action) ? nil : fields[2]
+    quote = [.send, .open, .draft].contains(action) ? nil : fields[2]
     if action == .textReply {
       body = "> " + fields[2].replacingOccurrences(of: "\n", with: "\n> ") + "\n\n" + fields[1]
     } else {
@@ -107,6 +109,7 @@ func deliver<UI: ChatUI>(
   _ request: Message, checkOnly: Bool, ui: UI, review: Review,
   now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 ) throws -> String {
+  guard request.action != .draft && request.action != .open else { throw Stop.invalid }
   let session = try ui.inspect(request)
   if checkOnly { return "checked" }
   let deadline = now() + 120

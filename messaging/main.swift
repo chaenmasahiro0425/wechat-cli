@@ -7,7 +7,8 @@ do {
     exit(0)
   }
   guard args.count == 3, let action = Action(rawValue: args[1]),
-    (action == .open ? ["open"] : ["check", "review"]).contains(args[2])
+    (action == .draft ? ["draft", "check", "verify"]
+      : action == .open ? ["open"] : ["check", "review"]).contains(args[2])
   else { throw Stop.invalid }
   let input = FileHandle.standardInput.readDataToEndOfFile()
   let message = try Message(action, input)
@@ -17,6 +18,11 @@ do {
   defer { close(fd) }
   if action == .open {
     print("{\"status\":\"" + (try WeChat().open(message)) + "\"}")
+    exit(0)
+  }
+  if action == .draft {
+    let status = try WeChat().draft(message, stage: args[2])
+    print("{\"status\":\"" + status + "\"}")
     exit(0)
   }
   let result = try deliver(

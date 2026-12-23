@@ -109,7 +109,7 @@ def parse_before(value):
 def arguments(messaging=True):
     examples = "例  %(prog)s --demo --summary   /   %(prog)s --topics"
     if messaging:
-        examples += "\n送信・引用返信（毎回本人確認） %(prog)s send --help  /  %(prog)s reply --help"
+        examples += "\n下書き %(prog)s draft --help  /  送信・引用返信（毎回本人確認） %(prog)s send --help  /  %(prog)s reply --help"
     p = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description="WeChatのメッセージを手元で検索。全体検索はMac版WeChatの検索欄を使います。",
@@ -536,7 +536,7 @@ def ordered(rows, args):
 
 def main(demo_file="messages.txt"):
     messaging = demo_file == "messages.txt"
-    if messaging and len(sys.argv) > 1 and sys.argv[1] in ("send", "reply", "open", "chats"):
+    if messaging and len(sys.argv) > 1 and sys.argv[1] in ("send", "reply", "open", "chats", "draft"):
         from compose import compose
 
         return compose(sys.argv[1:])
